@@ -285,4 +285,102 @@ it cannot show the shell uses the results correctly (that is what the CLI tests 
   if missing.isEmpty then logInfo m!"Shell gate: OK ({entry} reaches {want.toList})"
   else throwError m!"Shell gate: {entry} never reaches {missing.toList} (the shell bypasses the verified code)"
 
+syntax (name := assertNoUnproven) "#assert_no_unproven_theorems" : command
+
+/-- `#assert_no_unproven_theorems`: every theorem in the environment outside the core library
+(`Init`, `Std`, `Lean`, `Lake`) uses only the three standard axioms, and no other axiom is
+declared. The obligations of a spec contract (theorems whose statement names an implementation
+hole) may be open, but a theorem that *uses* one may not. `mil` runs this with the shell, and with
+the oracle, imported: an unproven `@[csimp]` lemma there would swap the compiled code of a
+function the shell or the oracle calls (the spec's `cstep`, the verified `pick`) for other code. -/
+@[command_elab assertNoUnproven] def elabAssertNoUnproven : CommandElab := fun _ => do
+  let env ← getEnv
+  let core (m : Name) := [`Init, `Std, `Lean, `Lake].any (·.isPrefixOf m)
+  let mut holes : NameSet := {}
+  for (n, _) in env.constants.toList do
+    let some m := moduleOf env n | continue
+    if core m then continue
+    if let some d ← findDocString? env n then
+      if (d.splitOn "IMPLEMENTATION HOLE").length > 1 then holes := holes.insert n
+  let mut bad := #[]
+  let mut roots := #[]
+  for (n, ci) in env.constants.toList do
+    let some m := moduleOf env n | continue
+    if core m then continue
+    match ci with
+    | .axiomInfo _ => unless standardAxioms.contains n do bad := bad.push s!"axiom {n} is declared in {m}"
+    | .thmInfo t => unless t.type.getUsedConstants.any holes.contains do roots := roots.push n
+    | _ => pure ()
+  -- one pass over everything the theorems use; name the culprits only if something is wrong
+  let mut seen : NameSet := {}
+  let mut todo := roots
+  let mut reached : NameSet := {}
+  while todo.size > 0 do
+    let c := todo.back!
+    todo := todo.pop
+    if seen.contains c then continue
+    seen := seen.insert c
+    let some ci := env.find? c | continue
+    if ci matches .axiomInfo _ then reached := reached.insert c
+    todo := todo ++ ci.getUsedConstantsAsSet.toList.toArray
+  if reached.toList.any (!standardAxioms.contains ·) then
+    for n in roots do
+      for a in ← liftCoreM (collectAxioms n) do
+        unless standardAxioms.contains a do bad := bad.push s!"axiom {a} used by {n}"
+      if bad.size ≥ 20 then break
+  if bad.isEmpty then
+    logInfo m!"Unproven-theorem gate: OK ({roots.size} theorems outside the core library, on standard axioms)"
+  else throwError m!"Unproven-theorem gate FAILED (an unproven theorem compiled with the shell or the oracle can change the code they run):\n{"\n".intercalate (bad.qsort (· < ·)).toList}"
+
+/-- The inductive type at the head of `t`, and its constructors in declaration order (the order
+of `ctorIdx`). -/
+def ctorsOf (t : Expr) : MetaM (Name × List Name) := do
+  let t ← whnf t
+  let some n := t.getAppFn.constName? | throwError "not an inductive type: {t}"
+  let some (.inductInfo i) := (← getEnv).find? n | throwError "not an inductive type: {n}"
+  return (n, i.ctors)
+
+/-- `CCmd.incr` for `Counter.Spec.CCmd.incr`: how `TRUST.md` names a constructor. -/
+def ctorShort : Name → String
+  | .str (.str _ t) c => s!"{t}.{c}"
+  | n => n.toString
+
+syntax (name := assertCoverage) "#assert_coverage " ident str str : command
+
+/-- `#assert_coverage step "selftest.json" "TRUST.md"`: every constructor of the command type and
+of the answer type of `step : σ → C → σ × A` (the frozen spec's `cstep`) was reached in the
+self-test's differential test (the counts the generated oracle recorded in `selftest.json`), or is
+named in `TRUST.md` (`CCmd.incr`) with the reason no test reaches it. -/
+@[command_elab assertCoverage] def elabAssertCoverage : CommandElab := fun stx => do
+  let step := stx[1].getId
+  let jsonPath := (stx[2].isStrLit?).getD ""
+  let trustPath := (stx[3].isStrLit?).getD ""
+  let some ci := (← getEnv).find? step | throwError "Coverage gate: {step} not found"
+  let (cmds, answers) ← liftTermElabM do
+    forallTelescopeReducing ci.type fun xs body => do
+      unless xs.size ≥ 2 do throwError "Coverage gate: {step} is not a step function `σ → C → σ × A`"
+      let (_, cs) ← ctorsOf (← inferType xs[1]!)
+      let body ← whnf body
+      unless body.isAppOfArity ``Prod 2 do throwError "Coverage gate: {step} does not return a pair"
+      let (_, as) ← ctorsOf body.appArg!
+      return (cs, as)
+  let j ← match Json.parse (← IO.FS.readFile jsonPath) with
+    | .ok j => pure j
+    | .error e => throwError "Coverage gate: {jsonPath}: {e}"
+  let some cov := (j.getObjVal? "coverage").toOption
+    | throwError "Coverage gate: {jsonPath} has no coverage (the self-test did not run with mil's generated oracle)"
+  let trust ← IO.FS.readFile trustPath
+  let count (kind : String) (i : Nat) : Nat :=
+    ((cov.getObjVal? kind).toOption.bind fun o => (o.getObjValAs? Nat (toString i)).toOption).getD 0
+  let mut bad : Array String := #[]
+  let mut explained : Nat := 0
+  for (kind, what, ctors) in [("commands", "command", cmds), ("answers", "answer", answers)] do
+    for (c, i) in ctors.zipIdx do
+      if count kind i > 0 then continue
+      if (trust.splitOn (ctorShort c)).length > 1 then explained := explained + 1
+      else bad := bad.push s!"never reached by the generator: {what} `{ctorShort c}`. Make tests/gen_commands.py reach it, or explain in TRUST.md why no test can"
+  if bad.isEmpty then
+    logInfo m!"Coverage gate: OK ({cmds.length} command and {answers.length} answer constructors; {explained} unreached, explained in TRUST.md)"
+  else throwError m!"Coverage gate FAILED:\n{"\n".intercalate bad.toList}"
+
 end MakeItLean

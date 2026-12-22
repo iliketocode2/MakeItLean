@@ -115,12 +115,29 @@ def exe_for_root(impl, root):
     print(f"selftest: no lean_exe with root `{root}` in {impl}/lakefile.lean"); sys.exit(2)
 
 
-def difftest(sut, oracle, gen, runs, length, timeout, shrink):
+def difftest(sut, oracle, gen, runs, length, timeout, shrink, coverage=None):
     args = [sys.executable, "-I", DIFFTEST, "--sut", sut, "--oracle", oracle, "--gen", gen,
             "--runs", str(runs), "--length", str(length), "--timeout", str(timeout)]
     if not shrink: args.append("--no-shrink")
-    p = subprocess.run(args, capture_output=True, text=True)
+    env = dict(os.environ)
+    env.pop("MIL_ORACLE_COVERAGE", None)
+    if coverage: env["MIL_ORACLE_COVERAGE"] = coverage
+    p = subprocess.run(args, capture_output=True, text=True, env=env)
     return p.returncode == 0, (p.stdout + p.stderr).strip()
+
+
+def read_coverage(path):
+    """Constructor hit counts from the generated oracle's coverage file: one line per command,
+    `<command constructor index> <answer constructor index>`, or `usage` for a line that did not parse."""
+    cmds, answers, usage = {}, {}, 0
+    if os.path.exists(path):
+        for line in open(path):
+            w = line.split()
+            if w == ["usage"]: usage += 1
+            elif len(w) == 2 and all(x.isdigit() for x in w):
+                cmds[w[0]] = cmds.get(w[0], 0) + 1
+                answers[w[1]] = answers.get(w[1], 0) + 1
+    return {"commands": cmds, "answers": answers, "usage": usage}
 
 
 def main():
@@ -135,6 +152,8 @@ def main():
     ap.add_argument("--min-score", type=float, default=0.7)
     ap.add_argument("--max-mutants", type=int, default=30)
     ap.add_argument("--timeout", type=int, default=30, help="seconds per sequence (a hung mutant is killed)")
+    ap.add_argument("--coverage", action="store_true",
+                    help="the oracle is mil's generated one: record which command and answer constructors the generator reached")
     ap.add_argument("--test", action="append", default=[],
                     help="the app's own test of the CLI, relative to --impl (e.g. tests/cli_test.sh); a mutant it fails is killed")
     a = ap.parse_args()
@@ -167,8 +186,13 @@ def main():
         oracle = os.path.join(tmp, "oracle")
         shutil.copy2(oracle_bin, oracle)
         sut = f"{cli} {{dir}} serve"
-        agree, out = difftest(sut, oracle, gen, a.runs, a.length, a.timeout, True)
+        cov = os.path.join(tmp, "coverage") if a.coverage else None
+        agree, out = difftest(sut, oracle, gen, a.runs, a.length, a.timeout, True, cov)
         report["difftest"] = {"passed": agree, "output": out.splitlines()[-12:]}
+        if cov:
+            report["coverage"] = read_coverage(cov)
+            c = report["coverage"]
+            print(f"selftest: coverage: {len(c['commands'])} command and {len(c['answers'])} answer constructors reached, {c['usage']} unparsable lines")
         print(out.splitlines()[-1] if agree else out)
         if not agree:
             print("selftest: FAILED (the shell disagrees with the model)"); return

@@ -23,6 +23,9 @@ check() {
 step "0. Every lakefile require names a tracked path (else a fresh clone does not build)"
 check 'check_requires:' python3 -I "$ROOT/tools/check_requires.py"
 
+step "0b. Toolchain bump procedure (dry run): frozen apps' lean-toolchain is never moved silently"
+check 'bump:|keep|Dry run' bash -c "python3 -I '$ROOT/tools/bump_toolchain.py' v4.30.0 | tee /dev/stderr | grep -q 'keep    examples/ledger/lean-toolchain' && git -C '$ROOT' diff --quiet -- '*lean-toolchain'"
+
 step "1. Framework gates and their negative tests (lean/)"
 check 'Build completed' bash -c "cd '$ROOT/lean' && lake build"
 

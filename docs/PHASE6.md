@@ -395,3 +395,27 @@ From the review "what would another developer need tomorrow?":
     AGENTS.md updated.
   - **Also:** `milHome` no longer fails when the running `mil` binary was replaced (found when a
     rebuild during a test run broke the self-test step).
+- 2026-12-21, **review step 1 (0.7.0, uncommitted).** A critical review found that "Tested against the
+  model" rested on files the implementer writes. Each bypass was reproduced as a cheat (AUDIT PASSED
+  on the 0.6.0 `mil`) before it was fixed:
+
+  | Cheat | Bypass | Now rejected by |
+  |---|---|---|
+  | `oracle-mirrors-shell` | a shell bug the CLI test misses, and a hand-written oracle with the same bug: the difftest agrees, mutants are still killed | the generated oracle: `impl/<App>Impl/Oracle.lean` must be what `mil oracle` writes (`MakeItLean.Oracle.run` with the frozen spec's `cstep`, from `dec []`) |
+  | `csimp-in-text` | an unproven `@[csimp] theorem : @cstep = @evil := sorry` in `Text.lean` swaps the compiled `cstep` in the shell and the oracle alike | `#assert_no_unproven_theorems`, run with the shell and with the oracle imported (every theorem outside the core library on the standard axioms; a spec's open obligations may not be used) |
+  | `generator-skips-command` | a generator that never sends `incr` | `#assert_coverage`: the generated oracle records constructor indices; every command or answer constructor never reached is named in `TRUST.md` (apps at ≥ 0.7.0) |
+
+  - Gate tests in `lean/MakeItLeanTest/` (`Unproven.lean`, `Proven.lean`); Counter moved to 0.7.0
+    (unfrozen) with its oracle regenerated: AUDIT PASSED, score unchanged (0.83), all constructors
+    reached. Cheat suite 16/16.
+  - Not closed, documented in GUARANTEES.md: coverage is per constructor (an `err LErr` answer counts
+    once); the trust rules check a Proven row's citation is anchored, not that it is relevant.
+  - Ledger (legacy) keeps its own oracle with a warning; it gets the unproven-theorem gate.
+  - `mil` bug fixed: `gitSource` ran its remote-branch lookup even with `MIL_GIT_URL` set (a `←`
+    inside `a && (← b)` runs before the `&&`), so `mil init` failed for a commit not in the checkout.
+  - Verified: `tests/all.sh` steps 0–8e green (cheats 16/16); step 9 needs the commit, so it was run
+    against a scratch commit of the working tree: both external apps AUDIT PASSED.
+  - Toolchain bump procedure: `tools/bump_toolchain.py` (dry run by default; frozen apps'
+    `lean-toolchain` moves only with `--frozen-too`, which keeps their lock as `spec.lock.v<N>`);
+    GUIDE.md §6; `all.sh` step 0b. Latest stable Lean: v4.37.1. The real bump needs the user's
+    sign-off for LeanKV and Ledger.
