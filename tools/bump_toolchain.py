@@ -30,7 +30,12 @@ def git(*args):
 def frozen_files():
     """{tracked lean-toolchain path: the spec.lock that covers it}."""
     out = {}
-    for lock in git("ls-files", "*spec.lock").split():
+    # from disk, not from git: a lock written during a bump (a re-freeze) is not tracked yet
+    locks = []
+    for d, dirs, fs in os.walk(ROOT):
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        if "spec.lock" in fs: locks.append(os.path.relpath(os.path.join(d, "spec.lock"), ROOT))
+    for lock in sorted(locks):
         app = os.path.dirname(lock)
         for line in open(os.path.join(ROOT, lock)):
             parts = line.split()

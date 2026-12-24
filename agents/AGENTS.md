@@ -3,7 +3,7 @@
 You are building an application **spec-first in Lean 4**. The code that runs must be *proven* against a spec the user approved and froze, or differentially *tested* against it. An external judge (`lake comparator`) checks the proofs; you cannot talk your way past it. Read this whole file before starting, then [knowledge/LEAN_IDIOMS.md](../knowledge/LEAN_IDIOMS.md), [knowledge/DESIGN_LESSONS.md](../knowledge/DESIGN_LESSONS.md) and [knowledge/LEMMAS.md](../knowledge/LEMMAS.md).
 
 ## Environment
-- Linux/WSL. Lean `v4.36.0` (pinned in every `lean-toolchain`). Build with `lake build`. No Mathlib.
+- Linux/WSL. Lean `v4.37.1` (pinned in every `lean-toolchain`). Build with `lake build`. No Mathlib.
 - `mil` is the framework CLI: `~/MakeItLean/cli/.lake/build/bin/mil` (build it with `cd cli && lake build` if missing).
 - Apps live in `examples/<app>/`. `mil judge` runs the comparator in a **staged judge workspace**: a temporary copy of only your app's packages, deleted afterwards (`MIL_KEEP_JUDGE=1` keeps it for inspection). Nothing is registered at the repository root.
 

@@ -24,7 +24,11 @@ step "0. Every lakefile require names a tracked path (else a fresh clone does no
 check 'check_requires:' python3 -I "$ROOT/tools/check_requires.py"
 
 step "0b. Toolchain bump procedure (dry run): frozen apps' lean-toolchain is never moved silently"
-check 'bump:|keep|Dry run' bash -c "python3 -I '$ROOT/tools/bump_toolchain.py' v4.30.0 | tee /dev/stderr | grep -q 'keep    examples/ledger/lean-toolchain' && git -C '$ROOT' diff --quiet -- '*lean-toolchain'"
+# (the dry run must hold back the frozen apps and write nothing: toolchain files hashed before and after)
+tc_sums() { git -C "$ROOT" ls-files -z '*lean-toolchain' | (cd "$ROOT" && xargs -0 sha256sum); }
+TC_BEFORE="$(tc_sums)"
+check 'bump:|keep|Dry run' bash -c "python3 -I '$ROOT/tools/bump_toolchain.py' v4.30.0 | tee /dev/stderr | grep -q 'keep    examples/ledger/lean-toolchain'"
+[ "$(tc_sums)" = "$TC_BEFORE" ] || { echo "FAILED: the bump dry run changed a lean-toolchain file"; exit 1; }
 
 step "1. Framework gates and their negative tests (lean/)"
 check 'Build completed' bash -c "cd '$ROOT/lean' && lake build"

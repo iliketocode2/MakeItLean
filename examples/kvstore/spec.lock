@@ -1,5 +1,5 @@
-# LeanKV frozen spec. Signed off by: iliketocode2 (spec v2; v1 superseded, see spec.lock.v1) on 2026-11-21
-582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a  lean-toolchain
+# LeanKV frozen spec. Signed off by: goldm (Lean 4.37.1 bump) on 2026-12-24
+8fb7c58358b1b6d48fcc33c9b1346e0b3e1e0fca517e1e3c0f8d36860b75c205  lean-toolchain
 77a30bff945a7c6ee0ed5111baea72a121b7a5ddf218258865b8c336528301d3  lakefile.lean
 e246b9fa73e13197e74f48aa059e0a0924c3e652a96efae302224d4aeff8f358  comparator.json
 d009ef65cea9ae7f7533c97c82a4e31eb9eccebeefd77b060ba7900411408868  LeanKV/Spec.lean

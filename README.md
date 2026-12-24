@@ -31,7 +31,7 @@ Docker through the container: `docker build -t makeitlean .`, then `tools/mil-do
 your project ([guide](docs/GUIDE.md#1-install)).
 
 ```bash
-# Lean (elan); each project pins v4.36.0 in lean-toolchain
+# Lean (elan); each project pins v4.37.1 in lean-toolchain
 curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
 # the comparator's sandbox; on Ubuntu 24.04 unprivileged user namespaces may need enabling:
 #   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -99,7 +99,7 @@ app's packages, deleted afterwards (`MIL_KEEP_JUDGE=1` keeps it).
 | `templates/` | app templates: `lib/` (library), `pure/` (one function), `app/` (LeanKV substrate) |
 | `agents/AGENTS.md`, `.claude/` | agent workflow, roles, guard hooks (`tools/hooks/`) |
 | `examples/` | LeanKV (the durable substrate), Counter, Ledger (with a TypeScript HTTP shell) |
-| `knowledge/` | Lean 4.36 idioms and an index of reusable lemmas |
+| `knowledge/` | Lean idioms (gathered on 4.36, checked on 4.37) and an index of reusable lemmas |
 | `tests/all.sh` | every check (CI runs it); `tests/cheats/`: every known way to a false AUDIT PASSED, each rejected |
 | `Dockerfile`, `tools/mil-docker` | the container |
 

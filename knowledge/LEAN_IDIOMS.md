@@ -24,6 +24,9 @@ Each item cost real time in the pilot. Check here before fighting a tactic.
   lemma named `LState.Good.set`; a lemma named `Good.set` is not found (Ledger).
 - **`←` inside a pure expression is rejected** ("nested action must be nested inside a `do`
   expression"), e.g. `pure (if ← p.pathExists then a else b)`. Write `if ← p.pathExists then pure a else pure b`.
+- **Since Lean 4.37, unfolding a definition keeps its `have`/`let` bindings** (equation lemmas no
+  longer inline them), so a `rw` after `rw [f]` can fail to find a pattern hidden under `have p := …`.
+  Add `dsimp only` after the unfolding `rw`, or use `simp only [f]` (LeanKV's `Canon.lean`).
 
 ## Lake and the runtime (4.36)
 - **Spec and implementation packages need distinct module roots** (`LeanKV` / `LeanKVImpl`).

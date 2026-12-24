@@ -419,3 +419,19 @@ From the review "what would another developer need tomorrow?":
     `lean-toolchain` moves only with `--frozen-too`, which keeps their lock as `spec.lock.v<N>`);
     GUIDE.md §6; `all.sh` step 0b. Latest stable Lean: v4.37.1. The real bump needs the user's
     sign-off for LeanKV and Ledger.
+- 2026-12-24, **Lean v4.36.0 → v4.37.1** (the first real use of `tools/bump_toolchain.py`). Chosen
+  before W2 because 4.37 fixes a kernel soundness bug (#16279: an inductive with 2³² parameters was
+  accepted with none), and every verdict goes through that kernel. Tried first on a scratch clone.
+  - Cost: one proof line. Since 4.37, unfolding a definition keeps its `have` bindings (#16208), so
+    `rw [recordBody, …]` in `LeanKVImpl/Proofs/Canon.lean` needed a `dsimp only` (now in
+    `knowledge/LEAN_IDIOMS.md`). Otherwise deprecation warnings only.
+  - Frozen apps: the script moved LeanKV's and Ledger's `lean-toolchain` only with `--frozen-too`,
+    run by the user, who re-signed both ("goldm (Lean 4.37.1 bump)"); old locks kept as
+    `examples/kvstore/spec.lock.v2` and `examples/ledger/spec.lock.v1`. Each new lock differs from
+    the old one in the `lean-toolchain` line only (LeanKV's regenerated `SPEC_REVIEW.md` is
+    byte-identical).
+  - Found by doing it: the script found frozen apps through *tracked* locks, so a lock written during
+    the bump was invisible (now read from disk); `all.sh` step 0b's "dry run writes nothing" check
+    compared with git and so failed on an uncommitted bump (now hashes before and after).
+  - Verified: `tests/all.sh` steps 0–8e green on 4.37.1 (cheats 16/16, `csimp-in-text` included,
+    despite 4.37's `@[csimp]` change); step 9 against a scratch commit of the working tree.

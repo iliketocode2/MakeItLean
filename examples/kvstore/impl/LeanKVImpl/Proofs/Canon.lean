@@ -181,7 +181,8 @@ theorem decodeRecord_canon {b : Bytes} {ops : List (WriteOp Bytes)} {m : Nat}
         have hmore : more = more.take len ++ more.drop len := (List.take_append_drop _ _).symm
         have hlen : (more.take len).length = len := by simp [l3]
         have body : lb ++ more = recordBody ops' := by
-          rw [hmore, hc, e2, recordBody, ← ep, hlen, List.append_assoc]
+          -- since Lean 4.37, unfolding `recordBody` keeps its `have`; `dsimp only` inlines it
+          rw [hmore, hc, e2, recordBody]; dsimp only; rw [← ep, hlen, List.append_assoc]
         have c1 := unstuffN_canon _ _ h1
         have c3 := unstuffN_canon _ _ h3
         subst hb
