@@ -10,6 +10,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 QUICK=0; [ "${1:-}" = "--quick" ] && QUICK=1
 MIL="$ROOT/cli/.lake/build/bin/mil"
+# The signed-off lock ids of the frozen apps (the sha256 of each spec.lock, from the user's
+# re-sign-off in e848259). The audits check against these, so a rewritten lock fails CI. Changing
+# one is a new sign-off: it needs the user, and shows in review as a change to this file.
+LEANKV_LOCK_ID=bf18738b319114a3b9b01886788eef68b5fa50daffc7eb8b4597dc36f49b1b05
+LEDGER_LOCK_ID=688e5c049ca8ba682a9c4d7f64917c8343eb7195be52399aaedb6b6e20a7d28b
 step() { printf '\n===== %s\n' "$1"; }
 # check <pattern> <command…>: run once; on success show the lines matching <pattern>, on failure
 # show the end of the log and stop.
@@ -43,10 +48,14 @@ step "3. Anti-cheating regression: the comparator accepts the honest solution, r
 "$ROOT/tests/comparator-smoke/run.sh"
 
 step "4. LeanKV (the substrate): lock, spec gates, comparator --paranoid, audit, tests"
+kv_id=$(sha256sum "$ROOT/examples/kvstore/spec.lock" | cut -d' ' -f1)
+[ "$kv_id" = "$LEANKV_LOCK_ID" ] \
+  || { echo "FAILED: LeanKV's spec lock id $kv_id differs from the signed-off id $LEANKV_LOCK_ID"; exit 1; }
+echo "LeanKV spec lock id: the signed-off id"
 check '^== |PASSED|ACCEPTED' "$ROOT/examples/kvstore/tools/audit.sh"
 
-step "5. Ledger (frozen ledger-v1): mil audit"
-check 'spec.lock|gate:|ACCEPTED|audit:|AUDIT' "$MIL" audit "$ROOT/examples/ledger/mil.json"
+step "5. Ledger (frozen ledger-v1): mil audit --lock (the signed-off id)"
+check 'spec.lock|gate:|ACCEPTED|audit:|AUDIT' "$MIL" audit --lock "$LEDGER_LOCK_ID" "$ROOT/examples/ledger/mil.json"
 
 step "6. Counter (worked example, not user-signed): mil audit --allow-unfrozen"
 check 'gate:|ACCEPTED|audit:|AUDIT' "$MIL" audit --allow-unfrozen "$ROOT/examples/counter/mil.json"
