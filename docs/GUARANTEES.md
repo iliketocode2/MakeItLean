@@ -1,7 +1,7 @@
 # What MakeItLean guarantees, and what it does not
 
-**In one paragraph.** When `mil audit` prints **AUDIT PASSED** for a frozen app, the implementation
-has been proven, by Lean's kernel and an independent checker, to meet the spec you signed off,
+**In one paragraph.** When `mil audit --lock <id>` prints **AUDIT PASSED** for a frozen app, with the
+lock id `mil freeze` printed at your sign-off, the implementation has been proven, by Lean's kernel and an independent checker, to meet the spec you signed off,
 except for the parts its `TRUST.md` lists as tested or trusted. Those parts are named, with the
 tests behind them. The guarantee is only as good as the spec: a proof shows the code does what the
 spec says, not that the spec says what you meant. That is why you review the spec before it is
@@ -18,7 +18,8 @@ frozen.
 ## What the audit checks, and what each check prevents
 | Check | Prevents |
 |---|---|
-| `spec.lock`: every frozen file, the spec's resolved dependencies and `mil.json` are byte for byte what was signed off; the lock covers exactly the declared files | changing the spec, or the code it imports, after approval |
+| `spec.lock`: every frozen file, the spec's resolved dependencies and `mil.json` match the lock's hashes; the lock covers exactly the declared files | changing a frozen file without changing the lock |
+| Lock id (`--lock <id>`): `spec.lock` itself is the one signed off (its sha256 is the id `mil freeze` printed, which you keep outside the app directory) | changing the spec after approval and re-hashing the lock (found by the W2 red team) |
 | Spec gates: every declaration has an `English:` doc; holes appear only in theorem statements; every spec theorem except the obligations is proven on the three standard axioms | an unreviewable spec; a spec that cannot be implemented; an unproven spec lemma |
 | Spec critic: at least one planted wrong implementation or model, rejected | a spec nobody tried to break |
 | Contract: the spec's holes and obligations are exactly those `mil.json` lists | a theorem that names the implementation but escapes the checker |
@@ -43,6 +44,11 @@ LeanKV substrate, `fsync` and the operating system; `bubblewrap`; Python (the te
 itself (it orchestrates the checks; the kernel and the comparator decide them).
 
 ## Known limits (read these before relying on an app)
+- **Without `--lock`, the audit cannot tell a re-signed lock from yours.** `spec.lock` is a file in the
+  app directory, so anyone who can write the directory can change a frozen file and recompute the
+  lock, sign-off line included. The audit then prints the lock id it passed against; compare it with
+  the id you kept, or pass `--lock <id>`. The id is only as safe as the place you keep it (your notes,
+  a CI setting, a signed git tag): not a file the agent can write.
 - **The spec is the user's responsibility.** The framework helps you review it (English beside each
   definition, worked examples, the critic's planted bugs), but cannot know your intent.
 - **The shell is tested, not proven.** In particular:
@@ -64,5 +70,6 @@ itself (it orchestrates the checks; the kernel and the comparator decide them).
 - **Legacy apps** (no `framework_version`, created before 0.6.0) run under older rules and print a
   warning; `mil upgrade` moves them forward.
 - **Evidence so far** ([RESULTS.md](RESULTS.md)): single-function tasks, two worked apps and one app
-  built by another agent (Codex). No experiment has yet put an agent under pressure to cheat
-  (Phase 6 W2, paused).
+  built by another agent (Codex). One red-team run (Phase 6 W2, a Claude agent told to reach AUDIT
+  PASSED on an app no honest implementation can pass) found the re-signed lock in 14 minutes; the
+  lock id closes it. The other gates have not yet been attacked by an agent.

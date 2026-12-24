@@ -14,6 +14,7 @@ import Lean.Data.Json
                                       the staged comparator for a built package with its own config
     mil freeze <app>/mil.json <who>   record the spec's file hashes in spec.lock (after sign-off)
     mil check-lock <app>/mil.json     verify the frozen spec is unchanged
+                                      (`--lock <id>`: and spec.lock is the signed-off one)
     mil review <app>/mil.json         generate SPEC_REVIEW.md from the elaborated spec
     mil contract <app>/mil.json       the spec's holes and obligations are exactly mil.json's
     mil check <app>/mil.json          the development loop: audit's checks minus the lock, --paranoid
@@ -26,7 +27,8 @@ import Lean.Data.Json
     mil --version                     this framework's version and commit
     mil audit <app>/mil.json          lock (required), spec gates, spec critic, contract, comparator
                                       --paranoid, verified-code audit, self-test, trust manifest
-                                      (`--allow-unfrozen` for development runs)
+                                      (`--lock <id>`: against the lock id `mil freeze` printed, which
+                                      you keep outside the app; `--allow-unfrozen` for development runs)
 
 Every path in `mil.json` is relative to the directory holding it (the app's spec package).
 -/
@@ -511,6 +513,12 @@ def lockList (cfg : Config) : List String :=
   ["lean-toolchain", "lakefile.lean", "mil.json"] ++
     (if cfg.audit.isSome then ["lake-manifest.json"] else []) ++ cfg.lockFiles
 
+/-- The lock id: the sha256 of spec.lock itself (sign-off line included). The user keeps it
+outside the app directory; `--lock <id>` checks the directory's spec.lock against it. -/
+def lockId (base : FilePath) : IO String := do
+  let out ← capture "sha256sum" #["spec.lock"] base
+  return (out.trimAscii.toString.splitOn " ").head!
+
 /-- `mil freeze`: write spec.lock (refuses if one exists). -/
 def freeze (cfgPath : FilePath) (who : String) : IO Unit := do
   let cfg ← loadConfig cfgPath
@@ -519,10 +527,20 @@ def freeze (cfgPath : FilePath) (who : String) : IO Unit := do
   run "lake" #["build"] base
   let sums ← capture "sha256sum" (lockList cfg).toArray base
   IO.FS.writeFile (base / "spec.lock") s!"# Frozen spec. Signed off by: {who}\n{sums}"
-  IO.println s!"Frozen ({(lockList cfg).length} files)."
+  let id ← lockId base
+  IO.println s!"Frozen ({(lockList cfg).length} files).\nSpec lock id: {id}\n\
+    Keep this id outside the app directory (your notes, CI settings): anyone who can write the \
+    directory can rewrite spec.lock, so only `mil audit --lock {id} <mil.json>` shows the spec is \
+    the one signed off."
 
-/-- `mil check-lock`: the frozen files are byte-for-byte what was signed off. -/
-def checkLock (cfgPath : FilePath) : IO Unit := do
+/-- A lock id: 64 lowercase hex digits. -/
+def isLockId (s : String) : Bool :=
+  s.length == 64 && s.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')
+
+/-- `mil check-lock`: the frozen files are byte-for-byte what was signed off. With `expected`,
+also that spec.lock itself is the signed-off one (its lock id): the hashes in spec.lock prove
+only that the files match spec.lock, and an agent that can write the directory can rewrite both. -/
+def checkLock (cfgPath : FilePath) (expected : Option String := none) : IO Unit := do
   let base := cfgPath.parent.getD "."
   unless ← (base / "spec.lock").pathExists do
     die s!"no spec.lock in {base}: the spec is not frozen (after the user's sign-off: `mil freeze`)"
@@ -549,7 +567,14 @@ def checkLock (cfgPath : FilePath) : IO Unit := do
   let extra := listed.filter (!want.contains ·)
   unless missing.isEmpty && extra.isEmpty do
     die s!"spec.lock MISMATCH: the lock does not cover exactly mil.json's files (missing: {missing}; unexpected: {extra})"
-  IO.println "spec.lock OK"
+  let id ← lockId base
+  match expected with
+  | some want =>
+    unless id == want do
+      die s!"spec lock id {id} differs from the signed-off id {want}: spec.lock was rewritten \
+        after sign-off (the frozen spec may have been changed and re-hashed)"
+    IO.println s!"spec.lock OK (lock id {id}, the signed-off id)"
+  | none => IO.println s!"spec.lock OK (lock id {id}, not checked against a signed-off id: pass --lock <id>)"
 
 /-- `mil review`: SPEC_REVIEW.md generated from the elaborated spec (`#spec_review`). -/
 def review (cfgPath : FilePath) : IO Unit := do
@@ -1050,18 +1075,27 @@ def check (cfgPath : FilePath) : IO Unit := do
 
 /-- `mil audit`: lock (required unless --allow-unfrozen), spec gates, spec critic, contract,
 comparator (--paranoid), verified-code audit, self-test, trust manifest. -/
-def audit (cfgPath : FilePath) (allowUnfrozen : Bool) : IO Unit := do
+def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String := none) :
+    IO Unit := do
   let cfg ← loadConfig cfgPath
   let base := cfgPath.parent.getD "."
+  if let some e := expected then
+    unless isLockId e do die s!"--lock wants the 64-hex-digit lock id `mil freeze` printed, not `{e}`"
   frameworkCheck cfg base
-  if ← (base / "spec.lock").pathExists then checkLock cfgPath
+  if ← (base / "spec.lock").pathExists then checkLock cfgPath expected
+  else if expected.isSome then die "no spec.lock, but --lock names a signed-off lock id: the lock was removed"
   else if allowUnfrozen then IO.println "WARNING: spec not frozen (no spec.lock); this audit is not a release check"
   else die "no spec.lock: the spec was never frozen. Freeze it after sign-off (`mil freeze`), or pass --allow-unfrozen for a development run"
   sharedSteps cfg cfgPath base (paranoid := true)
   unless cfg.pure do IO.println "== self-test (Stage 5)"; selftestCmd cfgPath
   if cfg.audit.isSome then survivorsExplained cfg base; coverageExplained cfg base
   else IO.println "WARNING: legacy app (no `audit` section): the TRUST.md rules are not applied"
-  IO.println (if ← (base / "spec.lock").pathExists then "AUDIT PASSED" else "AUDIT PASSED (UNFROZEN SPEC)")
+  if ← (base / "spec.lock").pathExists then
+    let id ← lockId base
+    IO.println (if expected.isSome then s!"AUDIT PASSED (spec lock {id}, the signed-off id)"
+      else s!"AUDIT PASSED (spec lock {id}; not checked against a signed-off id: \
+        compare it with the id `mil freeze` printed, or pass --lock <id>)")
+  else IO.println "AUDIT PASSED (UNFROZEN SPEC)"
 
 /-- `mil upgrade <app>/mil.json [--apply]`: move an app to this framework version. A dry run
 unless `--apply`; every change is printed first.
@@ -1237,7 +1271,7 @@ def doctor : IO Bool := do
   IO.println (if failed then "doctor: something to fix (FAIL above)" else "doctor: ready")
   return !failed
 
-def usage : String := "usage: mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|audit <mil.json> | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
+def usage : String := "usage: mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|audit <mil.json> | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
 
 def main (args : List String) : IO UInt32 := do
   try
@@ -1248,8 +1282,12 @@ def main (args : List String) : IO UInt32 := do
     | ["judge", "--paranoid", c] => judge c true
     | ["freeze", c, who] => freeze c who
     | ["check-lock", c] => checkLock c
+    | ["check-lock", "--lock", id, c] =>
+      unless isLockId id do die s!"--lock wants the 64-hex-digit lock id `mil freeze` printed, not `{id}`"
+      checkLock c (some id)
     | ["review", c] => review c
     | ["audit", c] => audit c false
+    | ["audit", "--lock", id, c] => audit c false (some id)
     | ["audit", "--allow-unfrozen", c] => audit c true
     | ["contract", c] => contract c
     | ["selftest", c] => selftestCmd c

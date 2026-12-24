@@ -1,5 +1,5 @@
 {
-  "framework_version": "0.7.0",
+  "framework_version": "0.7.1",
   "spec_module": "Counter.Spec",
   "hole_files": [
     "Counter/Spec/Contract.lean"

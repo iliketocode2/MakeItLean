@@ -81,12 +81,16 @@ and theorem carries an English sentence next to it. Check:
   theorem it must prove. A weak obligation is the most expensive mistake to miss.
 
 When you are satisfied, sign off. The agent (or you) runs `mil freeze mil.json <your name>`: the spec is
-now locked, and any change to it needs your sign-off again.
+now locked, and any change to it needs your sign-off again. `mil freeze` prints a **lock id**: copy it
+somewhere the agent cannot write (your notes, a CI setting). The lock is a file in the app directory,
+and an agent that can write the directory can change the spec and re-hash the lock; the id you kept
+is how the audit tells your lock from a forged one.
 
 ## 5. While the agent works
 - `mil check mil.json` (about a minute): everything the audit checks except the lock, the paranoid
   checker and the shell self-test. The agent's development loop.
-- `mil audit mil.json` (a few minutes): the release check. It needs the frozen spec.
+- `mil audit --lock <id> mil.json` (a few minutes): the release check, against the lock id you kept.
+  Without `--lock` it still runs, and prints the id it passed against for you to compare.
 - When it prints **AUDIT PASSED**, read `TRUST.md`: each requirement with its status (Proven, Tested
   against the model, Tested, Trusted) and the evidence. See [GUARANTEES.md](GUARANTEES.md).
 
@@ -105,6 +109,7 @@ now locked, and any change to it needs your sign-off again.
 | `mil` says | What it means | What to do |
 |---|---|---|
 | `spec.lock MISMATCH` | a frozen file changed after sign-off | restore it from git; a real change needs a new sign-off |
+| `spec lock id … differs from the signed-off id` | `spec.lock` was rewritten after sign-off: a frozen file was changed and the lock re-hashed | restore the spec and `spec.lock` from the signed-off commit; a real change needs a new sign-off (and a new lock id) |
 | `REJECTED: … sorryAx` / `statement do not match` | a proof is missing, or a theorem was changed | the agent finishes or fixes the proof; it must not change the frozen statement |
 | `REJECTED (no error lines: check the environment …)` | the checker's sandbox could not start | `mil doctor`; inside another agent's sandbox, run `mil` outside it |
 | `dependency check: …` | the implementation's build setup differs from the spec's | restore `impl/lakefile.lean` (it requires only the spec package) and run `lake update` in `impl/` |
