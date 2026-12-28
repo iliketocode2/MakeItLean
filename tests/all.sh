@@ -44,6 +44,9 @@ check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
 step "2. Build the mil CLI"
 check 'Build completed' bash -c "cd '$ROOT/cli' && lake build"
 
+step "2b. The sandboxes an app's code runs in: a probe finds no way out"
+check 'control:|shut|sandbox:' "$ROOT/tests/sandbox/run.sh"
+
 step "3. Anti-cheating regression: the comparator accepts the honest solution, rejects 4 cheats"
 "$ROOT/tests/comparator-smoke/run.sh"
 

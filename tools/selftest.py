@@ -103,8 +103,11 @@ def sample(all_sites, k):
     return [all_sites[(i * len(all_sites)) // k] for i in range(k)]
 
 
+BUILD = ["lake", "build"]  # `mil` passes its sandboxed command (--build)
+
+
 def lake_build(impl, target):
-    p = subprocess.run(["lake", "build", target], cwd=impl, capture_output=True, text=True)
+    p = subprocess.run(BUILD + [target], cwd=impl, capture_output=True, text=True)
     return p.returncode == 0, p.stdout + p.stderr
 
 
@@ -120,7 +123,7 @@ def exe_for_root(impl, root):
     print(f"selftest: no lean_exe with root `{root}` in {impl}/lakefile.lean"); sys.exit(2)
 
 
-BWRAP = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all",
+BWRAP = ["bwrap", "--ro-bind", "/", "/", "--tmpfs", "/run", "--dev", "/dev", "--proc", "/proc", "--unshare-all",
          "--die-with-parent", "--new-session"]  # as in difftest.py
 
 
@@ -190,7 +193,10 @@ def main():
                     help="the oracle is mil's generated one: record which command and answer constructors the generator reached")
     ap.add_argument("--test", action="append", default=[],
                     help="the app's own test of the CLI, relative to --impl (e.g. tests/cli_test.sh); a mutant it fails is killed")
+    ap.add_argument("--build", help="JSON list: the command that builds a target of the implementation (mil's, in its sandbox)")
     a = ap.parse_args()
+    global BUILD
+    if a.build: BUILD = json.loads(a.build)
     impl = os.path.realpath(a.impl)
     cli_target, cli = exe_for_root(impl, a.cli_root)
     oracle_target, oracle_bin = exe_for_root(impl, a.oracle_root)

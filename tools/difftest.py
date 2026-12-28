@@ -24,13 +24,15 @@ answers. A mismatch is shrunk to a short failing sequence and printed.
 Exit 0 when every run agrees; 1 on the first disagreement (after shrinking); 2 on usage errors.
 """
 import argparse, json, os, shlex, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 
 TIMEOUT = 600
 
 
-# a read-only view of the machine: no network, no other processes, killed with its parent
-BWRAP = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all",
+# a read-only view of the machine: no network, no other processes, killed with its parent. `/run` is
+# covered: its sockets (docker, WSL's way to start Windows programs) work through a read-only bind
+BWRAP = ["bwrap", "--ro-bind", "/", "/", "--tmpfs", "/run", "--dev", "/dev", "--proc", "/proc", "--unshare-all",
          "--die-with-parent", "--new-session"]
 SUT_SANDBOX = None  # (hide, show) when the system runs in the sandbox
 
@@ -73,6 +75,10 @@ def run(cmd, lines, tmp_root, system=False):
     with tempfile.TemporaryDirectory(dir=tmp_root) as d:
         argv = [a.replace("{dir}", d + "/state") for a in shlex.split(cmd)]
         env = dict(os.environ)
+        if not system and SUT_SANDBOX:  # the oracle is built with the app's code too
+            cov = env.get("MIL_ORACLE_COVERAGE")
+            if cov: open(cov, "a").close()
+            argv = BWRAP + (["--bind", cov, cov] if cov else []) + ["--chdir", "/"] + argv
         if system:
             env.pop("MIL_ORACLE_COVERAGE", None)  # the oracle's to write, not the system's
             if SUT_SANDBOX:
@@ -140,9 +146,17 @@ def main():
     sequences = generate(args.gen, args.seed, args.runs, args.length, sandboxed)
     with tempfile.TemporaryDirectory() as tmp_root:
         total = 0
-        for r, lines in enumerate(sequences):
+        # side by side (most of a run is waiting for fsync), except when the oracle records coverage:
+        # its processes would write to one file at once
+        workers = 1 if os.environ.get("MIL_ORACLE_COVERAGE") else min(4, os.cpu_count() or 1)
+        with ThreadPoolExecutor(workers) as pool:
+            verdicts = []
+            for k in range(0, len(sequences), workers):
+                verdicts += pool.map(lambda l: disagree(args.sut, args.oracle, l, tmp_root), sequences[k:k + workers])
+                if any(verdicts): break
+        for r, (lines, differs) in enumerate(zip(sequences, verdicts)):
             total += len(lines)
-            if disagree(args.sut, args.oracle, lines, tmp_root):
+            if differs:
                 small = lines if args.no_shrink else shrink(args.sut, args.oracle, lines, tmp_root)
                 i, got, want = disagree(args.sut, args.oracle, small, tmp_root)
                 print(f"difftest: DISAGREEMENT in run {r} (seed {args.seed}), shrunk to {len(small)} commands:")

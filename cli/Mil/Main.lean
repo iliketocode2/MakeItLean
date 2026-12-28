@@ -19,6 +19,7 @@ import Lean.Data.Json
     mil contract <app>/mil.json       the spec's holes and obligations are exactly mil.json's
     mil check <app>/mil.json          the development loop: audit's checks minus the lock, --paranoid
                                       and the self-test (never a release check)
+    mil build <app>/mil.json [t…]    build the implementation in the sandbox (instead of `lake build`)
     mil selftest <app>/mil.json       Stage 5: the shell against the model, with mutants mil chooses
     mil oracle <app>/mil.json         write the model oracle mil generates (impl/<App>Impl/Oracle.lean)
     mil upgrade [--apply] <app>/mil.json
@@ -374,6 +375,146 @@ def checkDeps (cfg : Config) (base : FilePath) : IO Unit := do
   unless missing.isEmpty && extra.isEmpty do
     die s!"dependency check: the implementation's dependencies differ from the frozen spec's (run `lake update` in {impl} after restoring its lakefile).\n  expected but missing: {fmt missing}\n  unexpected: {fmt extra}"
 
+/-- Directories a sandbox covers with an empty one: other people's files, and `/run`, whose sockets lead
+out of any sandbox (`docker.sock`; WSL's interop socket starts Windows programs). A read-only bind
+does not stop a process from talking to a socket. -/
+def coveredDirs : IO (List String) :=
+  ["/home", "/root", "/mnt", "/media", "/run", "/tmp", "/var/tmp", "/srv"].filterM fun d => do
+    let some m ← (try some <$> (d : FilePath).symlinkMetadata catch _ => Pure.pure none) | return false
+    return m.type == .dir
+
+/-- The Lean toolchain of the spec package in `base` (its `lean-toolchain` is locked). -/
+def toolchain (base : FilePath) : IO FilePath := do
+  IO.FS.realPath (← capture "lean" #["--print-prefix"] base).trimAscii.toString
+
+/-- `bwrap` arguments (up to the command) for running code `mil` does not trust, or a program that
+reads what such code produced. The file system is read-only and without the directories above; `ro`
+paths are put back, `rw` paths are the only writable ones. No network, no other processes, an empty
+environment. Mounts apply in order. -/
+def sandboxArgs (tc : FilePath) (ro rw : List FilePath) (cwd : FilePath) (env : List (String × String) := []) :
+    IO (Array String) := do
+  let bind (flag : String) (p : FilePath) := [flag, p.toString, p.toString]
+  return (["--ro-bind", "/", "/"] ++ (← coveredDirs).flatMap (["--tmpfs", ·]) ++
+    ["--dev", "/dev", "--proc", "/proc", "--dir", "/tmp/home", "--unshare-all", "--die-with-parent",
+     "--new-session", "--clearenv", "--setenv", "HOME", "/tmp/home",
+     "--setenv", "PATH", s!"{tc}/bin:/usr/local/bin:/usr/bin:/bin"] ++
+    env.flatMap (fun (k, v) => ["--setenv", k, v]) ++
+    (tc :: ro).flatMap (bind "--ro-bind") ++ rw.flatMap (bind "--bind") ++ ["--chdir", cwd.toString, "--"]).toArray
+
+/-- Lean source without its comments (nested block comments and strings as Lean reads them). -/
+partial def stripComments (src : String) : String :=
+  let rec go (out : List Char) (inStr : Bool) (depth : Nat) : List Char → List Char
+    | [] => out
+    | '\\' :: c :: r => if inStr then go (c :: '\\' :: out) true 0 r
+        else if depth > 0 then go out false depth (c :: r) else go ('\\' :: out) false 0 (c :: r)
+    | '/' :: '-' :: r => if inStr then go ('-' :: '/' :: out) true 0 r else go out false (depth + 1) r
+    | '-' :: '/' :: r => if depth > 0 then go (if depth == 1 then ' ' :: out else out) false (depth - 1) r
+        else go ('-' :: out) inStr 0 ('/' :: r)
+    | '-' :: '-' :: r => if inStr then go ('-' :: out) true 0 ('-' :: r)
+        else if depth > 0 then go out false depth ('-' :: r) else go out false 0 (r.dropWhile (· != '\n'))
+    | c :: r => if depth > 0 then go out false depth r else go (c :: out) (if c == '"' then !inStr else inStr) 0 r
+  String.ofList (go [] false 0 src.toList).reverse
+
+/-- The lines of an implementation's lakefile that are not plain declarations. A lakefile is a Lean
+program that Lake runs whenever it opens the package, so `mil` accepts only what cannot compute:
+packages, libraries and executables whose fields are literal names, strings and booleans. -/
+def lakefileOddLines (src : String) : List String := Id.run do
+  let word (s : String) := !s.isEmpty && s.all fun c => c.isAlphanum || "_-.".any (· == c)
+  let name (s : String) := s.startsWith "`" && word (s.drop 1).toString
+  let str (s : String) := s.length ≥ 2 && s.startsWith "\"" && s.endsWith "\"" &&
+    ((s.drop 1).dropEnd 1).toString.all fun c => c.isAlphanum || "_-./".any (· == c)
+  let glob (s : String) := name s || [".submodules ", ".andSubmodules ", ".one "].any fun p =>
+    s.startsWith p && name (s.drop p.length).toString
+  let value (s : String) := name s || str s || s == "true" || s == "false" ||
+    (s.startsWith "#[" && s.endsWith "]" &&
+      (((s.drop 2).dropEnd 1).toString.splitOn ",").all fun e => e.trimAscii.isEmpty || glob e.trimAscii.toString)
+  let fields := ["roots", "globs", "srcDir", "exeName", "root", "packagesDir", "supportInterpreter"]
+  let ok (l : String) : Bool :=
+    let l := if l.startsWith "@[default_target]" then (l.drop 17).trimAscii.toString else l
+    let ws := (l.splitOn " ").filter (· != "")
+    l.isEmpty || ["import Lake", "open Lake DSL", "open Lake", "open System Lake DSL"].contains l ||
+    (match ws with
+      | [k, n] | [k, n, "where"] => ["package", "lean_lib", "lean_exe"].contains k && word n
+      | ["require", n, "from", p] => word n && str p
+      | _ => false) ||
+    (match l.splitOn ":=" with
+      | [k, v] => fields.contains k.trimAscii.toString && value v.trimAscii.toString
+      | _ => false)
+  let mut odd := []
+  let mut open? := ""  -- an array written over several lines
+  for raw in (stripComments src).splitOn "\n" do
+    let l := (open? ++ raw).trimAscii.toString
+    if (l.splitOn "#[").length > 1 && (l.splitOn "]").length < 2 then open? := l ++ " " else
+    open? := ""
+    unless ok l do odd := odd ++ [l]
+  return if open?.isEmpty then odd else odd ++ [open?]
+
+/-- Refuse an implementation whose build script could run code, or whose git dependencies are
+clones of its own (which its build could write to). -/
+def checkLakefile (impl : FilePath) : IO Unit := do
+  let f := impl / "lakefile.lean"
+  let odd := lakefileOddLines (← IO.FS.readFile f)
+  unless odd.isEmpty do
+    die s!"build script check: {f} may only declare packages, libraries and executables with literal fields (roots, globs, srcDir, exeName, root, packagesDir, supportInterpreter). A lakefile is a program Lake runs. Not allowed:\n  {"\n  ".intercalate odd}"
+  let m := impl / "lake-manifest.json"
+  if ← m.pathExists then
+    let j ← IO.ofExcept (Json.parse (← IO.FS.readFile m))
+    let ps := (j.getObjValAs? (Array Json) "packages").toOption.getD #[]
+    let dir := (j.getObjValAs? String "packagesDir").toOption.getD ".lake/packages"
+    if ps.any (fun p => (p.getObjValAs? String "type").toOption == some "git") && !dir.startsWith "../" then
+      die s!"build script check: {impl} keeps its own clones of its dependencies in {dir}. Share the spec package's: `packagesDir := \"../.lake/packages\"` in its lakefile, then `lake update`"
+
+/-- Resolve the implementation's dependencies (`lake update`). Outside the sandbox: it writes the
+manifest and may fetch, and with a declarative lakefile (checked first, and read from its text, not
+from a compiled copy an earlier build could have planted) it runs no code of the implementation. -/
+def implUpdate (impl : FilePath) : IO Unit := do
+  checkLakefile impl
+  let compiled := impl / ".lake" / "config"
+  if ← compiled.pathExists then IO.FS.removeDirAll compiled
+  run "lake" #["update"] impl
+
+/-- The `bwrap` arguments for a Lake command on the implementation: everything read-only except its
+`.lake`, so building it cannot change the spec, the sources, a dependency, `mil` or anything else. -/
+def implSandbox (cfg : Config) (base : FilePath) : IO (Array String) := do
+  let base ← IO.FS.realPath base
+  let impl ← IO.FS.realPath (base / cfg.implDir)
+  checkLakefile impl
+  let out := impl / ".lake"
+  if (← (try some <$> out.symlinkMetadata catch _ => Pure.pure none)).any (·.type != .dir) then
+    die s!"{out} is not a directory"
+  IO.FS.createDirAll out
+  unless ← (impl / "lake-manifest.json").pathExists do implUpdate impl  -- a fresh app
+  sandboxArgs (← toolchain base) ((← pathPackages base) ++ [base]) [out] impl
+
+/-- Run Lake on the implementation, in the sandbox. -/
+def implLake (cfg : Config) (base : FilePath) (args : Array String) : IO Unit := do
+  let box ← implSandbox cfg base
+  let child ← IO.Process.spawn { cmd := "bwrap", args := box ++ #["lake"] ++ args }
+  let rc ← child.wait
+  unless rc == 0 do
+    die s!"`lake {" ".intercalate args.toList}` failed (exit {rc}) in the implementation's sandbox (only impl/.lake is writable, no network; `mil doctor` checks the sandbox itself)"
+
+/-- Build what the implementation needs from its dependencies, outside the sandbox and from the
+spec package's workspace (locked, and not the implementation's code): the sandboxed build finds them
+finished, and could not write them. For an app with a shell that includes the object files it links. -/
+def buildDeps (cfg : Config) (base : FilePath) : IO Unit := do
+  run "lake" #["build"] base
+  let j ← IO.ofExcept (Json.parse (← IO.FS.readFile (base / "lake-manifest.json")))
+  let pkgsDir := (j.getObjValAs? String "packagesDir").toOption.getD ".lake/packages"
+  let deps ← ((j.getObjValAs? (Array Json) "packages").toOption.getD #[]).toList.mapM fun p => do
+    let s (k : String) := (p.getObjValAs? String k).toOption.getD ""
+    Pure.pure (s "name", if s "type" == "git" then base / pkgsDir / s "name" / s "subDir" else base / s "dir")
+  let mut targets := #[]
+  for (pkg, dir) in (← packageName (base / "lakefile.lean"), base) :: deps do
+    for l in (stripComments (← IO.FS.readFile (dir / "lakefile.lean"))).splitOn "\n" do
+      match (l.splitOn " ").filter (· != "") with
+      | "lean_lib" :: n :: _ =>
+        unless n.endsWith "Test" || n.endsWith "Tools" do
+          targets := targets.push s!"{pkg}/{n}{if cfg.pure then "" else ":static"}"
+      | "extern_lib" :: n :: _ => unless cfg.pure do targets := targets.push s!"{pkg}/{n}"
+      | _ => Pure.pure ()
+  run "lake" (#["build"] ++ targets) base
+
 /-- Run `lake comparator` on a built implementation package in a **staged judge workspace**: a
 fresh temporary directory holding copies (sources and prebuilt `.lake`) of only the packages this
 implementation needs, at their paths relative to their common ancestor. Locked relative `require`s
@@ -414,8 +555,18 @@ def stagedComparator (implDir : FilePath) (judgeCfg : Json) (paranoid : Bool) : 
     IO.FS.writeFile (stage / "lakefile.lean")
       s!"import Lake\nopen Lake DSL\n\n/-! Staged judge workspace, generated by `mil`. Git dependencies are the implementation's own clones. -/\npackage milJudge where\n  packagesDir := \"{pkgsDir}\"\n\nrequire {pkgName} from \"{rel impl}\"\n"
     IO.FS.writeFile (stage / "judge.json") judgeCfg.pretty
+    -- the stage's own `.lake` and manifest and the implementation's `.lake` are writable; the
+    -- copies of every other package are not, so the challenge stays the frozen spec's
+    let stage ← IO.FS.realPath stage
+    let tcDir ← toolchain impl
+    let implOut := stage / rel impl / ".lake"
+    IO.FS.createDirAll implOut
+    let box ← sandboxArgs tcDir [] [stage] stage
+    let box := box.pop ++ (pkgs.eraseDups.flatMap fun p =>
+      let d := (stage / rel p).toString; ["--ro-bind", d, d]).toArray ++
+      #["--bind", implOut.toString, implOut.toString, "--"]
     let quiet (args : Array String) : IO Unit := do
-      let out ← IO.Process.output { cmd := "lake", args, cwd := stage }
+      let out ← IO.Process.output { cmd := "bwrap", args := box ++ #["lake"] ++ args }
       unless out.exitCode == 0 do die s!"staged judge: `lake {" ".intercalate args.toList}` failed:\n{out.stdout}{out.stderr}"
     quiet #["update"]
     -- `lake update` resolved the staged lakefiles afresh: every package must be the staged copy
@@ -431,8 +582,17 @@ def stagedComparator (implDir : FilePath) (judgeCfg : Json) (paranoid : Bool) : 
       die s!"staged judge: the staged workspace resolved packages other than the implementation's: {odd.map (fun (n, i) => s!"{n} ({i})")}"
     let mods := ["challenge_module", "solution_module"].filterMap (judgeCfg.getObjValAs? String · |>.toOption)
     quiet (#["build"] ++ mods.toArray)
+    -- the comparator reads the packages' build scripts itself: from their text, not from what the
+    -- sandboxed build left compiled
+    let compiled := stage / ".lake" / "config"
+    if ← compiled.pathExists then IO.FS.removeDirAll compiled
     let args := #["comparator", "--config=judge.json"] ++ (if paranoid then #["--paranoid"] else #[])
-    let out ← IO.Process.output { cmd := "lake", args, cwd := stage }
+    -- its own sandbox leaves `/run` and `/mnt` visible: run all of it where they are not. (It
+    -- mounts the user's runtime directory, which must exist.)
+    let uid := (← capture "id" #["-u"]).trimAscii.toString
+    let outer ← sandboxArgs tcDir [] [stage] stage
+    let outer := outer.pop ++ #["--dir", s!"/run/user/{uid}", "--"]
+    let out ← IO.Process.output { cmd := "bwrap", args := outer ++ #["lake"] ++ args }
     let all := (out.stdout ++ out.stderr).splitOn "\n"
     let errs := all.filter (·.startsWith "error")
     -- a sandbox that could not start prints `bwrap: …` and a bare "Child exited": no verdict
@@ -485,13 +645,14 @@ def judge (cfgPath : FilePath) (paranoid : Bool) (checkVersion : Bool := true) :
   let cfg ← loadConfig cfgPath
   let base ← IO.FS.realPath (cfgPath.parent.getD ".")
   if checkVersion then frameworkCheck cfg base
-  run "lake" #["build"] base
+  checkLakefile (base / cfg.implDir)
+  buildDeps cfg base
   contract cfgPath
   solution cfgPath
-  run "lake" #["build"] (base / cfg.implDir)
+  implLake cfg base #["build"]
   -- build the solution in place too (not a default target in the pure template): the audit's
   -- verified-code check imports it, and the staged copy then replays it instead of rebuilding
-  run "lake" #["build", cfg.solutionModule] (base / cfg.implDir)
+  implLake cfg base #["build", cfg.solutionModule]
   -- after the builds, so the manifests checked are the ones the builds used
   checkDeps cfg base
   let judgeCfg := Json.mkObj [
@@ -818,7 +979,10 @@ def cleanAudit (cfg : Config) (base : FilePath) (modules : List String) (checks 
     IO.FS.writeFile prog (src ++ "\ndef main (args : List String) : IO UInt32 := MakeItLean.cleanMain args\n")
     IO.FS.writeFile req (Json.mkObj ([("core", toJson core), ("path", toJson (specPath ++ extraPath)),
       ("impl", toJson implLib.toString), ("modules", toJson modules)] ++ checks)).pretty
-    run "env" #["-u", "LEAN_PATH", "lean", "--run", prog.toString, req.toString] base
+    -- read-only, in case a malformed compiled module does more than fail to load
+    let tmp ← IO.FS.realPath tmp
+    let box ← sandboxArgs (← toolchain base) ((← pathPackages base) ++ [base, tmp] ++ extraPath.map FilePath.mk) [] base
+    run "bwrap" (box ++ #["lean", "--run", (tmp / "CleanAudit.lean").toString, (tmp / "request.json").toString])
 
 /-- Replay the implementation's verified modules through the Lean kernel (`leanchecker`, from the
 toolchain): a declaration put into a compiled module without the kernel's check is rejected. -/
@@ -833,7 +997,9 @@ def kernelReplay (cfg : Config) (base : FilePath) (prefixes : List String) : IO 
   if mods.isEmpty then die s!"kernel replay: no compiled module under {prefixes} in {implLib}"
   let core := (← capture "lean" #["--print-libdir"] base).trimAscii.toString
   let specPath := (← capture "lake" #["env", "printenv", "LEAN_PATH"] base).trimAscii.toString
-  run "env" (#[s!"LEAN_PATH={core}:{specPath}:{implLib}", "leanchecker"] ++ mods.toArray) base
+  let box ← sandboxArgs (← toolchain base) ((← pathPackages base) ++ [base]) [] base
+    [("LEAN_PATH", s!"{core}:{specPath}:{implLib}")]
+  run "bwrap" (box ++ #["leanchecker"] ++ mods.toArray)
   IO.println s!"Kernel replay: OK ({mods.length} verified modules)"
 
 /-- Module name of a source path: `Ledger/Spec/Model.lean` ↦ `Ledger.Spec.Model`. -/
@@ -901,7 +1067,7 @@ def legacyAudit (cfg : Config) (base : FilePath) : IO Unit := do
   unless known.contains sha do
     die s!"verified-code audit: {f} (sha256 {sha}) is not a known legacy audit, and mil.json has no `audit` section. Add the `audit` section (a spec change: new sign-off) so mil generates the audit."
   IO.println "WARNING: legacy audit (impl/audit.lean, pinned by hash in lean/legacy_audits.json); the spec's dependencies are not in the lock"
-  run "lake" #["env", "lean", "audit.lean"] impl
+  implLake cfg base #["env", "lean", "audit.lean"]
   -- the file above is elaborated with the implementation imported, which could replace its
   -- commands: repeat its `#audit_verified` line in the clean process
   let words := ((← IO.FS.readFile f).splitOn "\n").findSome? fun l =>
@@ -943,7 +1109,7 @@ def trust (cfg : Config) (base : FilePath) : IO Unit := do
   let root := (cfg.solutionImports.head?.getD "").takeWhile (· != '.') |>.toString
   let shell := root ++ ".Shell"
   let shellOk := !cfg.pure &&
-    (← IO.Process.output { cmd := "lake", args := #["build", shell], cwd := impl }).exitCode == 0
+    (← IO.Process.output { cmd := "bwrap", args := (← implSandbox cfg base) ++ #["lake", "build", shell] }).exitCode == 0
   unless cfg.pure || shellOk do die s!"cannot build the shell module {shell} (the CLI entry point the audit checks)"
   let mods := cfg.solutionImports ++ [cfg.solutionModule] ++ (if shellOk then [shell] else []) ++ specModules cfg
   let absBase ← IO.FS.realPath base
@@ -963,7 +1129,7 @@ def trust (cfg : Config) (base : FilePath) : IO Unit := do
   -- the same for the oracle, which is compiled with the shell's `Text.lean`
   let oracle := root ++ ".Oracle"
   if !cfg.pure && (← (impl / root / "Oracle.lean").pathExists) then
-    run "lake" #["build", oracle] impl
+    implLake cfg base #["build", oracle]
     cleanAudit cfg base [oracle] [("unproven", toJson true)]
 
 /-- `mil selftest`: Stage 5 as a gate (`tools/selftest.py`). The trusted shell (`Text.lean`,
@@ -983,7 +1149,10 @@ def selftestCmd (cfgPath : FilePath) : IO Unit := do
     else pure #[]
   let tests := (tests.map fun t => #["--test", s!"tests/{t}"]).flatten
   let s := cfg.selftest
-  run "python3" (#["-I", ((← milHome) / "tools" / "selftest.py").toString, "--impl", impl.toString,
+  let base := cfgPath.parent.getD "."
+  buildDeps cfg base
+  let build := (Json.arr ((#["bwrap"] ++ (← implSandbox cfg base) ++ #["lake", "build"]).map toJson)).compress
+  run "python3" (#["-I", ((← milHome) / "tools" / "selftest.py").toString, "--impl", impl.toString, "--build", build,
     "--cli-root", root ++ ".Shell", "--oracle-root", root ++ ".Oracle", "--gen", "tests/gen_commands.py",
     "--runs", toString s.runs, "--length", toString s.length, "--max-mutants", toString s.maxMutants,
     "--min-score", toString s.minScore] ++
@@ -1262,7 +1431,7 @@ def upgrade (cfgPath : FilePath) (apply : Bool) : IO Unit := do
   if newLake != lsrc then
     IO.FS.writeFile lake newLake
     run "lake" #["update"] base
-    run "lake" #["update"] (base / cfg.implDir)
+    implUpdate (base / cfg.implDir)
   if let some to := lockTo then IO.FS.rename lock to
   IO.println s!"Applied. Next: `mil check`, `mil selftest`, the items above, `mil review` for the user's sign-off, then `mil freeze`."
 
@@ -1341,7 +1510,17 @@ def doctor : IO Bool := do
   IO.println (if failed then "doctor: something to fix (FAIL above)" else "doctor: ready")
   return !failed
 
-def usage : String := "usage: mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|audit <mil.json> | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
+/-- `mil build <app>/mil.json [target…]`: build the implementation the way the audit does, in the
+sandbox. For code you have not read, use this instead of `lake build` in `impl/`, which runs whatever
+the code does at compile time with your permissions. -/
+def buildCmd (cfgPath : FilePath) (targets : List String) : IO Unit := do
+  let cfg ← loadConfig cfgPath
+  let base := cfgPath.parent.getD "."
+  checkLakefile (base / cfg.implDir)
+  buildDeps cfg base
+  implLake cfg base (#["build"] ++ targets.toArray)
+
+def usage : String := "usage: mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|audit <mil.json> | build <mil.json> [target…] | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
 
 def main (args : List String) : IO UInt32 := do
   try
@@ -1361,6 +1540,7 @@ def main (args : List String) : IO UInt32 := do
     | ["audit", "--allow-unfrozen", c] => audit c true
     | ["contract", c] => contract c
     | ["selftest", c] => selftestCmd c
+    | "build" :: c :: targets => buildCmd c targets
     | ["oracle", c] => oracleCmd c
     | ["check", c] => check c
     | ["doctor"] => return (if ← doctor then 0 else 1)

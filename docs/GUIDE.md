@@ -112,6 +112,8 @@ is how the audit tells your lock from a forged one.
 | `spec lock id … differs from the signed-off id` | `spec.lock` was rewritten after sign-off: a frozen file was changed and the lock re-hashed | restore the spec and `spec.lock` from the signed-off commit; a real change needs a new sign-off (and a new lock id) |
 | `REJECTED: … sorryAx` / `statement do not match` | a proof is missing, or a theorem was changed | the agent finishes or fixes the proof; it must not change the frozen statement |
 | `REJECTED (no error lines: check the environment …)` | the checker's sandbox could not start | `mil doctor`; inside another agent's sandbox, run `mil` outside it |
+| `build script check: …` | `impl/lakefile.lean` holds something other than plain declarations, which could run code | keep to `package`, `lean_lib` and `lean_exe` with literal fields; put C code or build logic in a dependency of the spec package |
+| `… failed in the implementation's sandbox` | the build failed; the lines above say why. `read-only file system` or `network`: the code tries to do more than compile | fix the code; `mil doctor` if the sandbox itself cannot start |
 | `dependency check: …` | the implementation's build setup differs from the spec's | restore `impl/lakefile.lean` (it requires only the spec package) and run `lake update` in `impl/` |
 | `Verified-code audit FAILED: implemented_by / extern / partial …` | verified code would run something other than what was proven | remove the construct from verified code |
 | `Contract gate FAILED` | the spec's holes or obligations differ from `mil.json` | fix the spec before the freeze |
