@@ -58,6 +58,142 @@ def swappedCode (env : Environment) (n : Name) (ci : ConstantInfo) : List String
   (if (getInitFnNameFor? env n).isSome && hasBody then ["init"] else []) ++
   (if isWritten env (n.str "_unsafe_rec") then ["hand-written _unsafe_rec"] else [])
 
+/-- Are `c = T.ctorIdx` and `c._impl` the pair Lean generates for the number of a value's constructor:
+`fun … x => T.casesOn x 0 1 2 …` and `fun … x => getObjTagNat T x`? Read off both bodies, since the
+names prove nothing: anyone can write both. -/
+def isCtorIdxImpl (env : Environment) (c : Name) : Bool := Id.run do
+  let .str t "ctorIdx" := c | return false
+  let some (.inductInfo ind) := env.find? t | return false
+  let some (.defnInfo d) := env.find? c | return false
+  let mut b := d.value
+  while b.isLambda do b := b.bindingBody!
+  let args := b.getAppArgs
+  let major := ind.numParams + 1 + ind.numIndices
+  unless d.value.isLambda && b.getAppFn.isConstOf (t.str "casesOn") &&
+    args.size == major + 1 + ind.numCtors && args[major]! == .bvar 0 do return false
+  for i in [0:ind.numCtors] do
+    let mut alt := args[major + 1 + i]!
+    while alt.isLambda do alt := alt.bindingBody!
+    unless alt == .lit (.natVal i) do return false
+  let some v := (env.find? (c.str "_impl")).bind (·.value? (allowOpaque := true)) | return false
+  let mut e := v
+  while e.isLambda do e := e.bindingBody!
+  return v.isLambda && e.isAppOfArity ``getObjTagNat 2 && e.appArg! == .bvar 0
+
+/-- Does the module `MilRec` (`RecProofs.lean`, untrusted) prove that `f` equals the code of its
+`f._unsafe_rec`, with the recursive calls read as calls of `f`? The statement is built here; the
+proof is replayed by the kernel (`leanchecker`) with the implementation's modules. -/
+def recProved (env : Environment) (f : Name) (code : ConstantInfo) : Bool := Id.run do
+  let some (.defnInfo fi) := env.find? f | return false
+  let some v := code.value? (allowOpaque := true) | return false
+  let v := v.replace fun
+    | .const (.str g "_unsafe_rec") us => some (.const g us)
+    | _ => none
+  let n := `MilRec ++ f
+  let some (.thmInfo t) := env.find? n | return false
+  let ps := fi.levelParams
+  return moduleOf env n == some `MilRec && t.levelParams == ps && t.type.isAppOfArity ``Eq 3 &&
+    t.type.appFn!.appArg! == .const f (ps.map .param) && t.type.appArg! == v &&
+    code.levelParams == ps
+
+/-- Lean's tables that `checkSwaps` reads by name (`cleanMain` checks that they exist: a table a new
+Lean version renamed would otherwise look empty). -/
+def csimpExt : Name := `Lean.Compiler.CSimp.ext
+def passExt : Name := `Lean.Compiler.LCNF.passManagerExt
+def folderExt : Name := `Lean.Compiler.LCNF.Simp.ConstantFold.folderExt
+
+/-- The implementation's modules that load `Lean.Environment`, itself or through another module. Code
+that runs at compile time can then edit Lean's own tables, and the compiler believes several of them
+over a definition's body (`casesOn`-like and `noConfusion` helpers, for example). No attribute writes
+those, so refusing the library is what covers them all. `Lean.Data.Json` and `Std` do not load it. -/
+def metaModules (env : Environment) (impl : NameSet) : Array Name := Id.run do
+  -- modules are listed after everything they import
+  let mut tainted : NameSet := NameSet.empty.insert `Lean.Environment
+  let mut out := #[]
+  for i in [0:env.header.moduleNames.size] do
+    let m := env.header.moduleNames[i]!
+    if env.header.moduleData[i]!.imports.any fun imp => tainted.contains imp.module then
+      tainted := tainted.insert m
+      if impl.contains m then out := out.push m
+  return out
+
+/-- The compiled-code check, over **every** module of the implementation that is loaded, whether or
+not verified code reaches it (a `@[csimp]` lemma changes code that never mentions it).
+
+Lean has features that make a program run something other than the body the kernel checked. Each
+leaves an entry in the compiled module, so the rule is about entries, not about who uses them:
+- nowhere in an implementation: `@[csimp]`, `@[implemented_by]`, `@[export]`, compiler passes and
+  constant folders;
+- outside the shell, and in any module the oracle is built from (`strict`): `@[extern]`, `@[init]`;
+- outside the shell: nothing `unsafe`, `partial` or `opaque`; with `strict`, nothing `unsafe` in the shell's
+  modules either, except the code of a recursive function (proven) or of a `partial` one.
+Editing Lean's tables directly is refused by `metaModules`, and by the rule that an implementation
+declares nothing in Lean's own namespace (a look-alike of `Lean.Elab.Term.TermElab` could stand in for it).
+The exceptions are the two helpers Lean itself makes, recognized by content: `T.ctorIdx._impl`
+(`isCtorIdxImpl`) and `f._unsafe_rec` (`recProved`; in the shell, which is tested and not
+proven, it need only belong to a function of the same module). Nobody may write an `_unsafe_rec`.
+The spec's packages are not covered: they are locked, and the substrate's C leaf is trusted. -/
+def checkSwaps (env : Environment) (impl : NameSet) (shells : List Name) (strict : Bool) :
+    Except (Array String) String := do
+  let mut bad : Array String := #[]
+  let mut nRec := 0
+  for m in metaModules env impl do
+    bad := bad.push s!"Lean's own library: module {m} loads Lean.Environment, with which compile-time code can edit the compiler's tables (Std and Lean.Data.Json are fine)"
+  let recCode (n : Name) : Bool := match n with
+    | .str _ "_unsafe_rec" => true
+    | .str c "_impl" => isCtorIdxImpl env c
+    | _ => false
+  for i in [0:env.header.moduleNames.size] do
+    let m := env.header.moduleNames[i]!
+    unless impl.contains m do continue
+    let shell := shells.any (·.isPrefixOf m)
+    let data := env.header.moduleData[i]!
+    let count (ext : Name) : Nat :=
+      data.entries.foldl (fun k (n, es) => if n == ext then k + es.size else k) 0
+    let tagged (has : Name → Bool) : String :=
+      match (data.constNames.filter has).toList with
+      | [] => s!"module {m}"
+      | ns => s!"{", ".intercalate (ns.map toString)} (module {m})"
+    -- `@[implemented_by]`: as many entries as constructor-number helpers of Lean's own
+    let swapped (n : Name) := (Compiler.implementedByAttr.getParam? env n).isSome
+    let made (n : Name) := Compiler.implementedByAttr.getParam? env n == some (n.str "_impl") && isCtorIdxImpl env n
+    if count Compiler.implementedByAttr.ext.name != (data.constNames.filter made).size then
+      bad := bad.push s!"implemented_by: {tagged fun n => swapped n && !made n}"
+    if count csimpExt != 0 then bad := bad.push s!"csimp: module {m}"
+    if count exportAttr.ext.name != 0 then bad := bad.push s!"export: {tagged (isExport env)}"
+    if count passExt + count folderExt != 0 then
+      bad := bad.push s!"compiler pass or constant folder: module {m}"
+    if strict || !shell then
+      if count externAttr.ext.name != 0 then bad := bad.push s!"extern: {tagged (isExtern env)}"
+      if count regularInitAttr.ext.name + count builtinInitAttr.ext.name != 0 then
+        bad := bad.push s!"init: {tagged fun n => (getInitFnNameFor? env n).isSome}"
+    for n in data.constNames do
+      let some ci := env.find? n | continue
+      let user := (privateToUserName? n).getD n
+      if user.getRoot == `Lean && !(`Lean.Json).isPrefixOf user then
+        bad := bad.push s!"declared in Lean's own namespace: {n}"
+      if let .str f "_unsafe_rec" := n then
+        if isWritten env n then bad := bad.push s!"hand-written _unsafe_rec: {n}"
+        if moduleOf env f != some m then bad := bad.push s!"_unsafe_rec for a function of another module: {n}"
+        if strict then
+          for u in ci.getUsedConstantsAsSet.toList do
+            if !recCode u && (env.find? u).any (·.isUnsafe) then bad := bad.push s!"unsafe: {n} uses {u}"
+        if shell && !strict then continue
+        if (env.find? f) matches some (.defnInfo _) then
+          if recProved env f ci then nRec := nRec + 1
+          else bad := bad.push s!"recursion: no proof that the compiled code of {f} is {f} (see the note above, if any)"
+          continue
+        if shell then continue
+      if let .str c "_impl" := n then if made c then continue
+      if shell then
+        if strict && ci.isUnsafe then bad := bad.push s!"unsafe: {n} (the oracle is built from this module)"
+        continue
+      if ci.isUnsafe then bad := bad.push s!"unsafe: {n}"
+      if ci matches .opaqueInfo _ then bad := bad.push s!"opaque/partial: {n}"
+  if bad.isEmpty then
+    return s!"Compiled-code check: OK ({impl.size} implementation modules run the code that was checked; {nRec} recursive functions proven equal to their compiled code)"
+  throw (#["Compiled-code check FAILED (these can make the program run code other than what was proven; docs/GUARANTEES.md lists what is allowed where):"] ++ bad.qsort (· < ·))
+
 /-- The axioms among everything `roots` use. The core library is not walked into, but an axiom it
 declares (`sorryAx`, `Lean.ofReduceBool`) is reported when something outside it is what uses it. -/
 def axiomsOf (env : Environment) (roots : Array Name) : NameSet := Id.run do
@@ -116,8 +252,8 @@ def checkVerified (env : Environment) (pfxs shells : List Name) : Except (Array 
   -- theorems *and* definitions: a definition no theorem uses (a helper only the shell calls)
   -- could otherwise hide `sorry` or `native_decide`
   bad := bad ++ axiomReport env mine
-  -- helpers outside the verified modules. An `@[extern] opaque` leaf is fine: no proof can see
-  -- what it does.
+  -- helpers outside the verified modules. An `@[extern] opaque` leaf passes here because the locked
+  -- substrate has them (its trusted C layer); in the implementation `checkSwaps` refuses it.
   let mut seen : NameSet := {}
   while todo.size > 0 do
     let c := todo.back!
@@ -253,7 +389,9 @@ def checkPin (env : Environment) (statement proof : Name) (args : List Name) :
 
 /-- The clean process. `args = [request.json]`, written by `mil`:
 `core` (the toolchain's library directory), `path` (library directories of the frozen spec and
-its dependencies), `impl` (the implementation's), `modules`, and which checks to run. -/
+its dependencies), `impl` (the implementation's), `rec` (where `MilRec` is, if there is one),
+`modules`, `shell`, `strict`, and which checks to run. The compiled-code check always runs. The
+implementation's modules are listed on lines starting `module:`, for `mil` to replay. -/
 def cleanMain (args : List String) : IO UInt32 := do
   let [req] := args | IO.eprintln "usage: <request.json>"; return 2
   let j ← IO.ofExcept (Json.parse (← IO.FS.readFile req))
@@ -262,14 +400,23 @@ def cleanMain (args : List String) : IO UInt32 := do
   let names (j : Json) (k : String) : IO (List Name) := return (← strs j k).map String.toName
   let opt (k : String) : Option Json := (j.getObjVal? k).toOption
   let impl : System.FilePath := ← str j "impl"
+  let recDir : System.FilePath := ← str j "rec"
   -- the toolchain first, the implementation last: it can add modules, never replace one
   searchPathRef.set ((System.FilePath.mk (← str j "core")) ::
-    (← strs j "path").map System.FilePath.mk ++ [impl])
-  let env ← importModules ((← names j "modules").map ({ module := · })).toArray {} (loadExts := false)
-  let fromImpl (m : Name) : IO Bool := (modToFilePath impl m "olean").pathExists
+    (← strs j "path").map System.FilePath.mk ++ [impl, recDir])
+  let hasRec ← (recDir / "MilRec.olean").pathExists
+  let mods := (← names j "modules") ++ (if hasRec then [`MilRec] else [])
+  let env ← importModules (mods.map ({ module := · })).toArray {} (loadExts := false)
+  let fromImpl (m : Name) : IO Bool :=
+    return (← (modToFilePath impl m "olean").pathExists) || (← (modToFilePath recDir m "olean").pathExists)
   let mut implMods : NameSet := {}
   for m in env.header.moduleNames do if ← fromImpl m then implMods := implMods.insert m
-  let mut out : List (Except (Array String) String) := []
+  let strict ← IO.ofExcept (j.getObjValAs? Bool "strict")
+  let tables := (← persistentEnvExtensionsRef.get).map (·.name)
+  for t in [csimpExt, passExt, folderExt] do
+    unless tables.contains t do
+      IO.eprintln s!"clean audit: this Lean has no table {t}: AuditCore.lean must be updated for it"; return 2
+  let mut out := [checkSwaps env implMods (← names j "shell") strict]
   if let some v := opt "verified" then
     out := out ++ [checkVerified env (← names v "prefixes") (← names v "shell")]
   if let some (.arr ps) := opt "pins" then
@@ -279,13 +426,14 @@ def cleanMain (args : List String) : IO UInt32 := do
   if let some c := opt "calls" then
     out := out ++ [checkShellCalls env (← str c "entry").toName (← str c "root").toName (← names c "want")]
   if (opt "unproven").isSome then out := out ++ [← checkNoUnproven env (!implMods.contains ·)]
-  if out.isEmpty then IO.eprintln "clean audit: nothing to check"; return 2
+  if implMods.isEmpty then IO.eprintln "clean audit: none of the implementation's modules is loaded"; return 2
   let mut code := 0
   for r in out do
     match r with
     | .ok m => IO.println m
     | .error es => for e in es do IO.println e
                    code := 1
+  for m in implMods.toList do IO.println s!"module: {m}"
   return code
 
 end MakeItLean

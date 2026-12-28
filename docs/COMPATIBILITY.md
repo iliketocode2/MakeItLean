@@ -44,6 +44,22 @@ and sign-off** (`mil review`, the user's approval, `mil freeze`), as for any spe
 
 ## Release notes
 
+### Unreleased (after 0.7.1)
+These close bypasses, so they apply to every app, whatever its version. No locked file changes: no new
+sign-off. An honest app may still need a change in `impl/`:
+- **The implementation's lakefile only declares** (`package`, `lean_lib`, `lean_exe` with literal
+  fields; no `srcDir`). C code or build logic moves to a dependency of the spec package.
+- **No code-swapping features in `impl/`**: `@[csimp]`, `@[implemented_by]` and `@[export]` nowhere;
+  `@[extern]`, `@[init]`, `unsafe`, `partial` and `opaque` only in the shell (the first two not in modules
+  the oracle uses). Before, only code that verified functions visibly used was checked, and several variants passed.
+- **No `import Lean` in `impl/`**, directly or through a dependency (`Std` and `Lean.Data.Json` are fine).
+- **Two honest patterns are refused outside the shell**: `deriving Repr, BEq, Hashable` on a type nested in a
+  `List` of itself, and `@[irreducible]` on a structurally recursive function (GUIDE.md has the ways round).
+- **One executable per root**: `mil` reads which programs are the shell and the oracle from the
+  declarations, so a comment, another source folder or a shared `exeName` cannot substitute one.
+- Builds, the proof check, the audit and the self-test run the implementation's code in a sandbox (`bwrap`).
+- New: `mil build`. A dependency may use `lakefile.toml`.
+
 ### 0.7.1 (Phase 6 W2)
 One bypass closed, found by the W2 red team (`relock-weakened-obligation`):
 - **Lock id.** `mil freeze` prints the lock id (the sha256 of `spec.lock`); `mil audit --lock <id>`

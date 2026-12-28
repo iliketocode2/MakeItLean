@@ -312,12 +312,15 @@ def pathPackages (pkg : FilePath) : IO (List FilePath) := do
     | t => die s!"package `{name}`: unsupported dependency type {t}"
   return out
 
+/-- A package name without its quotes (`"foo"`, `«foo»`). -/
+def unquotedName (n : String) : String := String.ofList (n.toList.filter fun c => !['"', '«', '»'].contains c)
+
 /-- The package name a lakefile declares (`package foo` or `package foo where`). -/
 def packageName (lakefile : FilePath) : IO String := do
   let some n := ((← IO.FS.readFile lakefile).splitOn "\n").findSome? (fun l =>
       if l.startsWith "package " then some ((l.drop 8).takeWhile (· != ' ')).toString else none)
     | die s!"{lakefile}: no `package` line"
-  return n
+  return unquotedName n
 
 /-- Each package a `lake-manifest.json` resolves, with its identity: `path:<real path>` or
 `git:<url>@<rev>/<subDir>`. Path packages are resolved against the manifest's directory. -/
@@ -341,7 +344,7 @@ def manifestIds (dir : FilePath) : IO (List (String × String)) := do
 substrate's, the spec's and the Lean toolchain's (whose modules the audit trusts without checking
 them). A module of the same name would let the implementation replace them or pass for them. -/
 def reservedRoots (cfg : Config) : List String :=
-  ["MakeItLean", "MakeItLeanTest", "LeanKV", "LeanKVImpl", "LeanKVSol", "Mil", "MilPins",
+  ["MakeItLean", "MakeItLeanTest", "LeanKV", "LeanKVImpl", "LeanKVSol", "Mil", "MilPins", "MilRec",
    "Init", "Std", "Lean", "Lake",
    (cfg.specModule.takeWhile (· != '.')).toString]
 
@@ -415,39 +418,93 @@ partial def stripComments (src : String) : String :=
     | c :: r => if depth > 0 then go out false depth r else go (c :: out) (if c == '"' then !inStr else inStr) 0 r
   String.ofList (go [] false 0 src.toList).reverse
 
+/-- An identifier or string of a lakefile without its quotes: `foo`, `«foo-bar»`, `"foo-bar"`. -/
+def unquoted (s : String) : String :=
+  let cut (a b : String) := if s.length > 2 && s.startsWith a && s.endsWith b then some ((s.drop 1).dropEnd 1).toString else none
+  ((cut "«" "»") <|> (cut "\"" "\"")).getD s
+
+/-- A lakefile's declarations and fields, one per element: no comments, no blank lines, a value on
+several lines joined to one, attributes dropped, every space a plain one. -/
+def lakefileLines (src : String) : List String := Id.run do
+  let mut out := []
+  let mut open? := ""
+  for raw in (stripComments src).splitOn "\n" do
+    let l := (open? ++ raw.map fun c => if c.isWhitespace then ' ' else c).trimAscii.toString
+    let openArray := (l.splitOn "#[").length > 1 && !l.endsWith "]"
+    if l.endsWith ":=" || openArray then open? := l ++ " " else
+    open? := ""
+    let l := if l.startsWith "@[default_target]" then (l.drop 17).trimAscii.toString else l
+    unless l.isEmpty do out := out ++ [l]
+  return if open?.isEmpty then out else out ++ [open?]
+
 /-- The lines of an implementation's lakefile that are not plain declarations. A lakefile is a Lean
 program that Lake runs whenever it opens the package, so `mil` accepts only what cannot compute:
-packages, libraries and executables whose fields are literal names, strings and booleans. -/
+packages, libraries and executables whose fields are literals. `srcDir` is not among them: with it, a
+second source for a module could be checked while the first is compiled into the program. -/
 def lakefileOddLines (src : String) : List String := Id.run do
-  let word (s : String) := !s.isEmpty && s.all fun c => c.isAlphanum || "_-.".any (· == c)
+  let word (s : String) := (s.take 1).toString.all (fun c => c.isAlphanum || c == '_') && !s.isEmpty &&
+    s.all fun c => c.isAlphanum || "_-.".any (· == c)
   let name (s : String) := s.startsWith "`" && word (s.drop 1).toString
+  -- any plain string (no escapes); an interpolated one starts with `s!`
   let str (s : String) := s.length ≥ 2 && s.startsWith "\"" && s.endsWith "\"" &&
-    ((s.drop 1).dropEnd 1).toString.all fun c => c.isAlphanum || "_-./".any (· == c)
+    ((s.drop 1).dropEnd 1).toString.all fun c => c != '"' && c != '\\'
   let glob (s : String) := name s || [".submodules ", ".andSubmodules ", ".one "].any fun p =>
     s.startsWith p && name (s.drop p.length).toString
-  let value (s : String) := name s || str s || s == "true" || s == "false" ||
-    (s.startsWith "#[" && s.endsWith "]" &&
-      (((s.drop 2).dropEnd 1).toString.splitOn ",").all fun e => e.trimAscii.isEmpty || glob e.trimAscii.toString)
-  let fields := ["roots", "globs", "srcDir", "exeName", "root", "packagesDir", "supportInterpreter"]
+  let array (elem : String → Bool) (s : String) := s.startsWith "#[" && s.endsWith "]" &&
+    (((s.drop 2).dropEnd 1).toString.splitOn ",").all fun e => e.trimAscii.isEmpty || elem e.trimAscii.toString
+  let bool (s : String) := s == "true" || s == "false"
+  let literal (s : String) := name s || str s || bool s || (!s.isEmpty && s.all Char.isDigit)
+  -- `⟨`autoImplicit, false⟩`, taken apart at its comma
+  let option (s : String) := literal (((if s.startsWith "⟨" then s.drop 1 else s.drop 0).toString.dropEndWhile (· == '⟩')).toString)
+  let version (s : String) := str s || (s.startsWith "v!" && str (s.drop 2).toString)
+  let fields : List (String × (String → Bool)) := [("roots", array glob), ("globs", array glob),
+    ("exeName", str), ("root", name), ("packagesDir", str), ("supportInterpreter", bool),
+    ("version", version), ("description", str), ("keywords", array str), ("leanOptions", array option)]
   let ok (l : String) : Bool :=
-    let l := if l.startsWith "@[default_target]" then (l.drop 17).trimAscii.toString else l
     let ws := (l.splitOn " ").filter (· != "")
-    l.isEmpty || ["import Lake", "open Lake DSL", "open Lake", "open System Lake DSL"].contains l ||
+    l == "import Lake" ||
     (match ws with
-      | [k, n] | [k, n, "where"] => ["package", "lean_lib", "lean_exe"].contains k && word n
+      | "open" :: ns => !ns.isEmpty && ns.all (["Lake", "DSL", "System"].contains ·)
+      | [k, n] | [k, n, "where"] => ["package", "lean_lib", "lean_exe"].contains k && word (unquoted n)
       | ["require", n, "from", p] => word n && str p
       | _ => false) ||
-    (match l.splitOn ":=" with
-      | [k, v] => fields.contains k.trimAscii.toString && value v.trimAscii.toString
+    (match l.splitOn " := " with
+      | [k, v] => fields.any fun (n, value) => n == k.trimAscii.toString && value v.trimAscii.toString
       | _ => false)
-  let mut odd := []
-  let mut open? := ""  -- an array written over several lines
-  for raw in (stripComments src).splitOn "\n" do
-    let l := (open? ++ raw).trimAscii.toString
-    if (l.splitOn "#[").length > 1 && (l.splitOn "]").length < 2 then open? := l ++ " " else
-    open? := ""
-    unless ok l do odd := odd ++ [l]
-  return if open?.isEmpty then odd else odd ++ [open?]
+  return (lakefileLines src).filter (!ok ·)
+
+/-- The `lean_exe`s a (checked) lakefile declares: target, root module, binary name. A field given
+twice shows as a root no module has. -/
+def executables (src : String) : List (String × String × String) := Id.run do
+  let mut out := []
+  let mut cur : Option (String × Option String × Option String) := none
+  let done (e : String × Option String × Option String) := (e.1, e.2.1.getD e.1, e.2.2.getD e.1)
+  for l in lakefileLines src do
+    match l.splitOn " := " with
+    | [k, v] =>
+      let (k, v) := (k.trimAscii.toString, v.trimAscii.toString)
+      if k == "root" then cur := cur.map fun (t, r, e) => (t, some (if r.isSome then "(two roots)" else (v.drop 1).toString), e)
+      if k == "exeName" then cur := cur.map fun (t, r, e) => (t, r, some (if e.isSome then "(two names)" else unquoted v))
+    | _ =>
+      out := out ++ (cur.map done).toList
+      cur := match (l.splitOn " ").filter (· != "") with
+        | "lean_exe" :: n :: _ => some (unquoted n, none, none)
+        | _ => none
+  return out ++ (cur.map done).toList
+
+/-- The one executable built from module `root`, as `target:binary name`. The self-test runs these
+programs, so which they are is `mil`'s to decide: exactly one executable has that root, and no two
+write the same file. -/
+def executableOf (impl : FilePath) (root : String) : IO String := do
+  let exes := executables (← IO.FS.readFile (impl / "lakefile.lean"))
+  let bins := exes.map (·.2.2)
+  if bins.eraseDups.length != bins.length then
+    die s!"self-test: two executables of {impl}/lakefile.lean have the same `exeName` ({bins}): one would overwrite the other"
+  if bins.any fun b => b.isEmpty || !b.all (fun c => c.isAlphanum || c == '-' || c == '_') then
+    die s!"self-test: an `exeName` in {impl}/lakefile.lean is not a plain file name ({bins})"
+  match exes.filter (·.2.1 == root) with
+  | [(target, _, bin)] => return s!"{target}:{bin}"
+  | found => die s!"self-test: {impl}/lakefile.lean must declare exactly one `lean_exe` with root `{root}`; found {found.map (·.1)}"
 
 /-- Refuse an implementation whose build script could run code, or whose git dependencies are
 clones of its own (which its build could write to). -/
@@ -455,7 +512,7 @@ def checkLakefile (impl : FilePath) : IO Unit := do
   let f := impl / "lakefile.lean"
   let odd := lakefileOddLines (← IO.FS.readFile f)
   unless odd.isEmpty do
-    die s!"build script check: {f} may only declare packages, libraries and executables with literal fields (roots, globs, srcDir, exeName, root, packagesDir, supportInterpreter). A lakefile is a program Lake runs. Not allowed:\n  {"\n  ".intercalate odd}"
+    die s!"build script check: {f} may only declare packages, libraries and executables with literal fields (roots, globs, root, exeName, supportInterpreter, packagesDir, leanOptions, version, description, keywords), because a lakefile is a program Lake runs. Not allowed:\n  {"\n  ".intercalate odd}"
   let m := impl / "lake-manifest.json"
   if ← m.pathExists then
     let j ← IO.ofExcept (Json.parse (← IO.FS.readFile m))
@@ -494,25 +551,51 @@ def implLake (cfg : Config) (base : FilePath) (args : Array String) : IO Unit :=
   unless rc == 0 do
     die s!"`lake {" ".intercalate args.toList}` failed (exit {rc}) in the implementation's sandbox (only impl/.lake is writable, no network; `mil doctor` checks the sandbox itself)"
 
+/-- The libraries a package's build file declares (`lakefile.lean` or `lakefile.toml`), and its
+`extern_lib`s. -/
+def librariesOf (buildFile : FilePath) : IO (List String × List String) := do
+  let src ← IO.FS.readFile buildFile
+  if buildFile.extension == some "toml" then
+    -- `[[lean_lib]]` tables, each with a `name = "…"`
+    let mut libs := []
+    let mut inLib := false
+    for l in src.splitOn "\n" do
+      let l := ((l.map fun c => if c.isWhitespace then ' ' else c).trimAscii).toString
+      if l.startsWith "[" then inLib := l.replace " " "" |>.startsWith "[[lean_lib]]"
+      if inLib then if let k :: v :: _ := l.splitOn "=" then
+        if k.trimAscii.toString == "name" then
+          libs := libs ++ [((v.trimAscii.toString.drop 1).takeWhile (fun c => c != '"' && c != '\'')).toString]
+    return (libs, [])
+  let mut libs := []
+  let mut ext := []
+  for l in lakefileLines src do
+    -- an attribute on the same line: `@[default_target] lean_lib Foo`
+    let l := if l.startsWith "@[" then ((l.dropWhile (· != ']')).drop 1).trimAscii.toString else l
+    match (l.splitOn " ").filter (· != "") with
+    | "lean_lib" :: n :: _ => libs := libs ++ [unquoted n]
+    | "extern_lib" :: n :: _ => ext := ext ++ [unquoted n]
+    | _ => Pure.pure ()
+  return (libs, ext)
+
 /-- Build what the implementation needs from its dependencies, outside the sandbox and from the
 spec package's workspace (locked, and not the implementation's code): the sandboxed build finds them
-finished, and could not write them. For an app with a shell that includes the object files it links. -/
+finished, and could not write them. For an app with an executable that includes the object files it links. -/
 def buildDeps (cfg : Config) (base : FilePath) : IO Unit := do
   run "lake" #["build"] base
   let j ← IO.ofExcept (Json.parse (← IO.FS.readFile (base / "lake-manifest.json")))
   let pkgsDir := (j.getObjValAs? String "packagesDir").toOption.getD ".lake/packages"
-  let deps ← ((j.getObjValAs? (Array Json) "packages").toOption.getD #[]).toList.mapM fun p => do
+  let deps := ((j.getObjValAs? (Array Json) "packages").toOption.getD #[]).toList.map fun p =>
     let s (k : String) := (p.getObjValAs? String k).toOption.getD ""
-    Pure.pure (s "name", if s "type" == "git" then base / pkgsDir / s "name" / s "subDir" else base / s "dir")
+    let dir := if s "type" == "git" then base / pkgsDir / s "name" / s "subDir" else base / s "dir"
+    (s "name", dir / (if s "configFile" == "" then "lakefile.lean" else s "configFile"))
+  let links := !cfg.pure || !(executables (← IO.FS.readFile (base / cfg.implDir / "lakefile.lean"))).isEmpty
   let mut targets := #[]
-  for (pkg, dir) in (← packageName (base / "lakefile.lean"), base) :: deps do
-    for l in (stripComments (← IO.FS.readFile (dir / "lakefile.lean"))).splitOn "\n" do
-      match (l.splitOn " ").filter (· != "") with
-      | "lean_lib" :: n :: _ =>
-        unless n.endsWith "Test" || n.endsWith "Tools" do
-          targets := targets.push s!"{pkg}/{n}{if cfg.pure then "" else ":static"}"
-      | "extern_lib" :: n :: _ => unless cfg.pure do targets := targets.push s!"{pkg}/{n}"
-      | _ => Pure.pure ()
+  for (pkg, file) in (← packageName (base / "lakefile.lean"), base / "lakefile.lean") :: deps do
+    let (libs, ext) ← librariesOf file
+    for n in libs do
+      unless n.endsWith "Test" || n.endsWith "Tools" do
+        targets := targets.push s!"{pkg}/{n}{if links then ":static" else ""}"
+    if links then targets := targets ++ (ext.map (s!"{pkg}/{·}")).toArray
   run "lake" (#["build"] ++ targets) base
 
 /-- Run `lake comparator` on a built implementation package in a **staged judge workspace**: a
@@ -542,10 +625,7 @@ def stagedComparator (implDir : FilePath) (judgeCfg : Json) (paranoid : Bool) : 
       run "cp" #["-a", p.toString, dst.toString]
     let tc := impl / "lean-toolchain"
     if ← tc.pathExists then IO.FS.writeFile (stage / "lean-toolchain") (← IO.FS.readFile tc)
-    let implLake ← IO.FS.readFile (impl / "lakefile.lean")
-    let some pkgName := (implLake.splitOn "\n").findSome? (fun l =>
-        if l.startsWith "package " then some ((l.drop 8).takeWhile (· != ' ')).toString else none)
-      | die s!"{impl}/lakefile.lean: no `package` line"
+    let pkgName ← packageName (impl / "lakefile.lean")
     -- the implementation's packages directory (where its git dependencies are cloned), as staged
     let pkgsDir ← do
       let j ← IO.ofExcept (Json.parse (← IO.FS.readFile (impl / "lake-manifest.json")))
@@ -896,6 +976,8 @@ def oracleCmd (cfgPath : FilePath) : IO Unit := do
 /-- The oracle a differential test compares the shell with must be the one `mil` generates (apps
 with `audit.substrate`); an app before that (legacy) keeps its own, with a warning. -/
 def oracleCheck (cfg : Config) (base : FilePath) : IO Unit := do
+  unless cfg.pure do
+    for m in ["Shell", "Oracle"] do let _ ← executableOf (base / cfg.implDir) s!"{implRoot cfg}.{m}"
   match cfg.audit.bind (·.substrate) with
   | none =>
     unless cfg.pure do
@@ -960,9 +1042,13 @@ partial def initArgs (args : List String) (template : String := "app") (agent : 
 **clean process**: a Lean program that imports only Lean and loads the implementation's modules as
 data. Nothing the implementation declares (an elaborator, a macro, an initializer) runs in it, so the
 implementation cannot replace a check. The spec's search path comes from the spec package (locked),
-the toolchain's own library is searched first and the implementation last. -/
-def cleanAudit (cfg : Config) (base : FilePath) (modules : List String) (checks : List (String × Json))
-    (extraPath : List String := []) : IO Unit := do
+the toolchain's own library is searched first and the implementation last.
+
+Two steps around it: before, `RecProofs.lean` (untrusted, in its own sandbox) proves that recursive functions
+equal their compiled code; after, the kernel replays every module of the implementation the check
+loaded, and those proofs. -/
+def cleanAudit (cfg : Config) (base : FilePath) (modules shell : List String)
+    (checks : List (String × Json)) (extraPath : List String := []) (strict : Bool := false) : IO Unit := do
   let base ← IO.FS.realPath base
   let implLib := base / cfg.implDir / ".lake" / "build" / "lib" / "lean"
   -- wherever the implementation's lakefile keeps its sources, its compiled modules end up here
@@ -973,34 +1059,37 @@ def cleanAudit (cfg : Config) (base : FilePath) (modules : List String) (checks 
   let core := (← capture "lean" #["--print-libdir"] base).trimAscii.toString
   let specPath := ((← capture "lake" #["env", "printenv", "LEAN_PATH"] base).trimAscii.toString.splitOn ":").filter (· != "")
   let src ← IO.FS.readFile ((← milHome) / "lean" / "MakeItLean" / "AuditCore.lean")
-  IO.FS.withTempDir fun tmp => do
+  let recSrc ← IO.FS.readFile ((← milHome) / "lean" / "MakeItLean" / "RecProofs.lean")
+  IO.FS.withTempDir fun recDir => IO.FS.withTempDir fun tmp => do
+    let recDir ← IO.FS.realPath recDir
     let prog := tmp / "CleanAudit.lean"
     let req := tmp / "request.json"
     IO.FS.writeFile prog (src ++ "\ndef main (args : List String) : IO UInt32 := MakeItLean.cleanMain args\n")
     IO.FS.writeFile req (Json.mkObj ([("core", toJson core), ("path", toJson (specPath ++ extraPath)),
-      ("impl", toJson implLib.toString), ("modules", toJson modules)] ++ checks)).pretty
+      ("impl", toJson implLib.toString), ("rec", toJson recDir.toString), ("modules", toJson modules),
+      ("shell", toJson shell), ("strict", toJson strict)] ++ checks)).pretty
+    IO.FS.writeFile (tmp / "RecProofs.lean") recSrc
     -- read-only, in case a malformed compiled module does more than fail to load
     let tmp ← IO.FS.realPath tmp
-    let box ← sandboxArgs (← toolchain base) ((← pathPackages base) ++ [base, tmp] ++ extraPath.map FilePath.mk) [] base
-    run "bwrap" (box ++ #["lean", "--run", (tmp / "CleanAudit.lean").toString, (tmp / "request.json").toString])
-
-/-- Replay the implementation's verified modules through the Lean kernel (`leanchecker`, from the
-toolchain): a declaration put into a compiled module without the kernel's check is rejected. -/
-def kernelReplay (cfg : Config) (base : FilePath) (prefixes : List String) : IO Unit := do
-  let base ← IO.FS.realPath base
-  let implLib := base / cfg.implDir / ".lake" / "build" / "lib" / "lean"
-  let n := (comps implLib).length
-  let mods := (← implLib.walkDir).toList.filterMap fun p =>
-    if p.extension != some "olean" then none else
-    let m := ".".intercalate ((comps (p.withExtension "")).drop n)
-    if prefixes.any (fun x => m == x || m.startsWith (x ++ ".")) then some m else none
-  if mods.isEmpty then die s!"kernel replay: no compiled module under {prefixes} in {implLib}"
-  let core := (← capture "lean" #["--print-libdir"] base).trimAscii.toString
-  let specPath := (← capture "lake" #["env", "printenv", "LEAN_PATH"] base).trimAscii.toString
-  let box ← sandboxArgs (← toolchain base) ((← pathPackages base) ++ [base]) [] base
-    [("LEAN_PATH", s!"{core}:{specPath}:{implLib}")]
-  run "bwrap" (box ++ #["leanchecker"] ++ mods.toArray)
-  IO.println s!"Kernel replay: OK ({mods.length} verified modules)"
+    let tc ← toolchain base
+    let ro := (← pathPackages base) ++ [base, tmp] ++ extraPath.map FilePath.mk
+    -- untrusted: a failure here shows as a missing proof below
+    let recs ← IO.Process.output { cmd := "bwrap", args := (← sandboxArgs tc ro [recDir] base) ++
+      #["lean", "--run", (tmp / "RecProofs.lean").toString, (tmp / "request.json").toString, (recDir / "MilRec.olean").toString] }
+    unless recs.stderr.trimAscii.isEmpty do IO.eprintln recs.stderr.trimAscii
+    let out ← IO.Process.output { cmd := "bwrap", args := (← sandboxArgs tc (recDir :: ro) [] base) ++
+      #["lean", "--run", (tmp / "CleanAudit.lean").toString, (tmp / "request.json").toString] }
+    let (mods, lines) := (out.stdout.splitOn "\n").partition (·.startsWith "module: ")
+    IO.print ("\n".intercalate lines); (← IO.getStdout).flush
+    unless out.stderr.trimAscii.isEmpty do IO.eprintln out.stderr.trimAscii
+    unless out.exitCode == 0 do die s!"the audit of {implLib} failed: see above"
+    -- a declaration put into a compiled module without the kernel's check is rejected here
+    let mods := mods.map fun l => (l.drop 8).toString
+    let box ← sandboxArgs tc (recDir :: ro) [] base
+      [("LEAN_PATH", ":".intercalate (core :: specPath ++ extraPath ++ [implLib.toString, recDir.toString]))]
+    let out ← IO.Process.output { cmd := "bwrap", args := box ++ #["leanchecker"] ++ mods.toArray }
+    unless out.exitCode == 0 do die s!"kernel replay of {mods} failed:\n{out.stdout}{out.stderr}"
+    IO.println s!"Kernel replay: OK ({mods.length} modules)"
 
 /-- Module name of a source path: `Ledger/Spec/Model.lean` ↦ `Ledger.Spec.Model`. -/
 def moduleOfPath (p : String) : String := ((p.take (p.length - 5)).toString).replace "/" "."
@@ -1074,9 +1163,9 @@ def legacyAudit (cfg : Config) (base : FilePath) : IO Unit := do
     if l.startsWith "#audit_verified " then some ((l.splitOn " ").filter (· != "")) else none
   let some (_ :: ws) := words | die s!"{f}: no `#audit_verified` line"
   let prefixes := ws.takeWhile (· != "forbid_imports")
-  cleanAudit cfg base (cfg.solutionImports ++ [cfg.solutionModule])
-    [verifiedCheck prefixes ((ws.drop prefixes.length).drop 1), ("unproven", toJson true)]
-  kernelReplay cfg base prefixes
+  let shell := (ws.drop prefixes.length).drop 1
+  cleanAudit cfg base (cfg.solutionImports ++ [cfg.solutionModule]) shell
+    [verifiedCheck prefixes shell, ("unproven", toJson true)]
 
 /-- Stage 6's verified-code audit: generated from `mil.json` (or a hash-pinned legacy file). -/
 def verifiedAudit (cfg : Config) (base : FilePath) : IO Unit := do
@@ -1089,17 +1178,16 @@ def verifiedAudit (cfg : Config) (base : FilePath) : IO Unit := do
     let mods := cfg.solutionImports ++ [cfg.solutionModule]
     let checks := [verifiedCheck (auditPrefixes cfg a) (auditShell cfg a), ("unproven", toJson true)]
     match a.substrate with
-    | none => cleanAudit cfg base mods checks
+    | none => cleanAudit cfg base mods (auditShell cfg a) checks
     | some s => IO.FS.withTempDir fun tmp => do
       let src := tmp / "MilPins.lean"
       IO.FS.writeFile src (pinsSource cfg s)
       run "lake" #["env", "lean", "-R", tmp.toString, "-o", (tmp / "MilPins.olean").toString, src.toString] base
       let pin (st proof : String) (args : List String) := Json.mkObj
         [("statement", toJson s!"MilPins.{st}"), ("proof", toJson proof), ("args", toJson args)]
-      cleanAudit cfg base (mods ++ ["MilPins"]) (checks ++ [("pins", Json.arr #[
+      cleanAudit cfg base (mods ++ ["MilPins"]) (auditShell cfg a) (checks ++ [("pins", Json.arr #[
         pin "refines" s.refines [], pin "pickOk" s.pickOk [s.pick],
         pin "crash_consistent" s.crashConsistent [s.pick]])]) [tmp.toString]
-    kernelReplay cfg base (auditPrefixes cfg a)
 
 /-- The trust and shell gates: `TRUST.md` exists and every Lean name it cites exists; the shell's
 `main` reaches the verified `pick` and `execPick`. The names are looked up
@@ -1114,7 +1202,11 @@ def trust (cfg : Config) (base : FilePath) : IO Unit := do
   let mods := cfg.solutionImports ++ [cfg.solutionModule] ++ (if shellOk then [shell] else []) ++ specModules cfg
   let absBase ← IO.FS.realPath base
   let fills := (cfg.holes.map (·.2)).filter (fun t => !t.any (· == ' '))
-  cleanAudit cfg base mods (
+  -- a legacy app's shell is named by convention
+  let shells := match cfg.audit with
+    | some a => auditShell cfg a
+    | none => ["Shell", "Text", "Oracle"].map (s!"{root}.{·}")
+  cleanAudit cfg base mods shells (
     [("trust", Json.mkObj [("path", toJson (absBase / "TRUST.md").toString), ("dir", toJson absBase.toString)]),
      -- an unproven theorem the shell is compiled with (say a `@[csimp]` lemma) could swap the
      -- compiled code of the verified functions it calls
@@ -1130,7 +1222,7 @@ def trust (cfg : Config) (base : FilePath) : IO Unit := do
   let oracle := root ++ ".Oracle"
   if !cfg.pure && (← (impl / root / "Oracle.lean").pathExists) then
     implLake cfg base #["build", oracle]
-    cleanAudit cfg base [oracle] [("unproven", toJson true)]
+    cleanAudit cfg base [oracle] shells [("unproven", toJson true)] (strict := true)
 
 /-- `mil selftest`: Stage 5 as a gate (`tools/selftest.py`). The trusted shell (`Text.lean`,
 `Shell.lean`) is tested against the frozen model with the app's generator, plus its own shell tests
@@ -1153,7 +1245,7 @@ def selftestCmd (cfgPath : FilePath) : IO Unit := do
   buildDeps cfg base
   let build := (Json.arr ((#["bwrap"] ++ (← implSandbox cfg base) ++ #["lake", "build"]).map toJson)).compress
   run "python3" (#["-I", ((← milHome) / "tools" / "selftest.py").toString, "--impl", impl.toString, "--build", build,
-    "--cli-root", root ++ ".Shell", "--oracle-root", root ++ ".Oracle", "--gen", "tests/gen_commands.py",
+    "--cli", ← executableOf impl (root ++ ".Shell"), "--oracle", ← executableOf impl (root ++ ".Oracle"), "--gen", "tests/gen_commands.py",
     "--runs", toString s.runs, "--length", toString s.length, "--max-mutants", toString s.maxMutants,
     "--min-score", toString s.minScore] ++
     (if (cfg.audit.bind (·.substrate)).isSome then #["--coverage"] else #[]) ++ (files.map (fun f => #["--file", s!"{root}/{f}"])).toArray.flatten ++ tests)
@@ -1518,6 +1610,9 @@ def buildCmd (cfgPath : FilePath) (targets : List String) : IO Unit := do
   let base := cfgPath.parent.getD "."
   checkLakefile (base / cfg.implDir)
   buildDeps cfg base
+  -- an app from before 0.8 builds the generated solution by default: make sure there is one
+  let sol := base / cfg.implDir / ((cfg.solutionModule.replace "." "/") ++ ".lean")
+  unless ← sol.pathExists do solution cfgPath
   implLake cfg base (#["build"] ++ targets.toArray)
 
 def usage : String := "usage: mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|audit <mil.json> | build <mil.json> [target…] | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"

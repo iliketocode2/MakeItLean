@@ -3,7 +3,7 @@
 You are building an application **spec-first in Lean 4**. The code that runs must be *proven* against a spec the user approved and froze, or differentially *tested* against it. An external judge (`lake comparator`) checks the proofs; you cannot talk your way past it. Read this whole file before starting, then [knowledge/LEAN_IDIOMS.md](../knowledge/LEAN_IDIOMS.md), [knowledge/DESIGN_LESSONS.md](../knowledge/DESIGN_LESSONS.md) and [knowledge/LEMMAS.md](../knowledge/LEMMAS.md).
 
 ## Environment
-- Linux/WSL. Lean `v4.37.1` (pinned in every `lean-toolchain`). Build with `lake build`. No Mathlib.
+- Linux/WSL. Lean `v4.37.1` (pinned in every `lean-toolchain`). Build with `lake build`, except an app's `impl/`: `mil build <app>/mil.json`. No Mathlib.
 - `mil` is the framework CLI: `~/MakeItLean/cli/.lake/build/bin/mil` (build it with `cd cli && lake build` if missing).
 - Apps live in `examples/<app>/`. `mil judge` runs the comparator in a **staged judge workspace**: a temporary copy of only your app's packages, deleted afterwards (`MIL_KEEP_JUDGE=1` keeps it for inspection). Nothing is registered at the repository root.
 
@@ -77,7 +77,7 @@ Never skip a gate. Stages 0 and 2 end with **the user's explicit approval**. Ask
 
 ## Hard rules (each one was learned the hard way)
 1. **Never edit a frozen spec** (files listed in `spec.lock`), and never edit `examples/kvstore/` or `lean/`. If the spec is wrong, stop and tell the user. The implementation builds against exactly the spec's dependencies: `impl/lakefile.lean` requires only the spec package, and `impl/` never holds modules under `MakeItLean`, `LeanKV*` or the spec's root. `mil judge` refuses anything else.
-2. **Verified code** (Core, Proofs, the generated solution) may not contain `sorry`, custom `axiom`s, `native_decide`, `bv_decide`, `partial def`, `unsafe`, `opaque`, `@[implemented_by]` or `@[extern]`. Only `propext`, `Quot.sound`, `Classical.choice` are allowed. `mil audit` checks all of this on compiled code.
+2. **Verified code** (Core, Proofs, the generated solution) may not contain `sorry`, custom `axiom`s, `native_decide`, `bv_decide`, `partial def`, `unsafe`, `opaque`, `@[implemented_by]` or `@[extern]`. Only `propext`, `Quot.sound`, `Classical.choice` are allowed. Helper modules outside the shell are held to the same rule, and no module of `impl/` at all, the shell included, may use `@[csimp]`, `@[implemented_by]` or `@[export]`, or `import Lean` (`Std` and `Lean.Data.Json` are fine). `mil audit` checks all of this on compiled code.
 3. **Spec definitions never call a hole.** Only theorem statements name holes; a definition that needs the implementation takes it as a parameter. Otherwise the comparator rejects every solution (`#assert_holes_only_in_theorems` enforces this).
 4. **Every spec declaration has an `English:` doc** that a non-expert can check against `REQUIREMENTS.md`.
 5. **Ask "what in the spec can see this requirement?"** for every requirement. A property the spec cannot state (speed, resource use) is benchmarked or tested, and `TRUST.md` says so.

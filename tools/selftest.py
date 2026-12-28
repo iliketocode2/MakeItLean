@@ -19,7 +19,7 @@
    recognize a mutant by the file's hash. The report says which mutants only the app's tests killed.
 4. Restore every file (also on an interrupt), rebuild the CLI, write `.mil/selftest.json`.
 
-    python3 -I tools/selftest.py --impl <impl dir> --cli-root <module> --oracle-root <module>
+    python3 -I tools/selftest.py --impl <impl dir> --cli <target>:<binary> --oracle <target>:<binary>
         --gen tests/gen_commands.py --file <shell source>… [--test tests/cli_test.sh]
         [--runs N] [--length N] [--min-score F] [--max-mutants N]
 
@@ -111,16 +111,11 @@ def lake_build(impl, target):
     return p.returncode == 0, p.stdout + p.stderr
 
 
-def exe_for_root(impl, root):
-    """The `lean_exe` target whose root module is `root`, and the path of the binary it builds."""
-    text = open(os.path.join(impl, "lakefile.lean")).read()
-    for m in re.finditer(r"lean_exe\s+(\S+)\s+where(.*?)(?=\n\S|\Z)", text, re.S):
-        r = re.search(r"root\s*:=\s*`(\S+)", m.group(2))
-        if r and r.group(1) == root:
-            e = re.search(r'exeName\s*:=\s*"([^"]+)"', m.group(2))
-            name = e.group(1) if e else m.group(1)
-            return m.group(1), os.path.join(impl, ".lake", "build", "bin", name)
-    print(f"selftest: no lean_exe with root `{root}` in {impl}/lakefile.lean"); sys.exit(2)
+def executable(impl, spec):
+    """`<lean_exe target>:<binary name>` (mil reads them from the checked lakefile), as the target and
+    the path of the binary it builds."""
+    target, name = spec.split(":")
+    return target + ":exe", os.path.join(impl, ".lake", "build", "bin", name)  # the executable, not a library of that name
 
 
 BWRAP = ["bwrap", "--ro-bind", "/", "/", "--tmpfs", "/run", "--dev", "/dev", "--proc", "/proc", "--unshare-all",
@@ -180,8 +175,8 @@ def read_coverage(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--impl", required=True)
-    ap.add_argument("--cli-root", required=True, help="root module of the CLI executable (serves `<dir> serve`)")
-    ap.add_argument("--oracle-root", required=True, help="root module of the model oracle executable")
+    ap.add_argument("--cli", required=True, help="the CLI executable (serves `<dir> serve`), as <lean_exe target>:<binary name>")
+    ap.add_argument("--oracle", required=True, help="the model oracle executable, likewise")
     ap.add_argument("--gen", required=True, help="generator, relative to --impl")
     ap.add_argument("--file", action="append", required=True, help="shell source to mutate, relative to --impl")
     ap.add_argument("--runs", type=int, default=20)
@@ -198,8 +193,8 @@ def main():
     global BUILD
     if a.build: BUILD = json.loads(a.build)
     impl = os.path.realpath(a.impl)
-    cli_target, cli = exe_for_root(impl, a.cli_root)
-    oracle_target, oracle_bin = exe_for_root(impl, a.oracle_root)
+    cli_target, cli = executable(impl, a.cli)
+    oracle_target, oracle_bin = executable(impl, a.oracle)
     files = [os.path.join(impl, f) for f in a.file]
     gen = os.path.join(impl, a.gen)
     for f in files + [gen]:
