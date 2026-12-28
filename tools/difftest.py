@@ -15,20 +15,72 @@ answers. A mismatch is shrunk to a short failing sequence and printed.
   --oracle  command for the oracle (`<app>-oracle`: the frozen spec's model, from the empty state).
   --gen     a Python file defining `gen(rng, n) -> list[str]`: n protocol lines, drawn with `rng`
             (a `random.Random`). It should reach every command, every error and every limit.
+            It runs in a process of its own (in a sandbox where `bwrap` works) and only its lines
+            come back: it is the app's code, and must not be able to touch the comparison.
+  --sandbox `mil selftest` passes this: refuse to run without `bwrap`, and run the system in it
+            too, with a read-only file system except its state. `--hide DIR` empties a directory
+            there and `--show FILE` puts one file back.
 
 Exit 0 when every run agrees; 1 on the first disagreement (after shrinking); 2 on usage errors.
 """
-import argparse, importlib.util, random, shlex, subprocess, sys, tempfile
+import argparse, json, os, shlex, shutil, subprocess, sys, tempfile
 
 
 TIMEOUT = 600
 
 
-def run(cmd, lines, tmp_root):
+# a read-only view of the machine: no network, no other processes, killed with its parent
+BWRAP = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all",
+         "--die-with-parent", "--new-session"]
+SUT_SANDBOX = None  # (hide, show) when the system runs in the sandbox
+
+# runs in the generator's process: source and settings on stdin, the sequences on stdout
+GEN_RUNNER = """
+import json, random, sys, types
+q, out = json.load(sys.stdin), sys.stdout
+sys.stdout = sys.stderr
+m = types.ModuleType("difftest_gen"); m.__file__ = q["name"]; sys.modules["difftest_gen"] = m
+exec(compile(q["src"], q["name"], "exec"), m.__dict__)
+json.dump([list(m.gen(random.Random(q["seed"] * 1_000_003 + r), q["length"])) for r in range(q["runs"])], out)
+"""
+
+
+def have_bwrap():
+    return shutil.which("bwrap") is not None and \
+        subprocess.run(BWRAP + ["true"], capture_output=True).returncode == 0
+
+
+def generate(path, seed, runs, length, sandboxed):
+    """The generator's command sequences, checked to be plain protocol lines."""
+    argv = [sys.executable, "-I", "-c", GEN_RUNNER]
+    if sandboxed: argv = BWRAP + ["--tmpfs", "/tmp", "--clearenv", "--chdir", "/"] + argv
+    q = {"src": open(path, encoding="utf-8").read(), "name": path, "seed": seed, "runs": runs, "length": length}
+    try:
+        p = subprocess.run(argv, input=json.dumps(q), capture_output=True, text=True, timeout=TIMEOUT)
+        seqs = json.loads(p.stdout) if p.returncode == 0 else None
+    except (subprocess.TimeoutExpired, ValueError):
+        p, seqs = None, None
+    if seqs is None:
+        print(f"difftest: the generator {path} failed: {p.stderr.strip()[-800:] if p else 'timeout or bad output'}"); sys.exit(2)
+    ok = isinstance(seqs, list) and len(seqs) == runs and all(
+        isinstance(s, list) and s and all(isinstance(l, str) and "\n" not in l and "\r" not in l for l in s) for s in seqs)
+    if not ok:
+        print(f"difftest: {path}: gen(rng, n) must return a non-empty list of one-line strings"); sys.exit(2)
+    return seqs
+
+
+def run(cmd, lines, tmp_root, system=False):
     with tempfile.TemporaryDirectory(dir=tmp_root) as d:
         argv = [a.replace("{dir}", d + "/state") for a in shlex.split(cmd)]
+        env = dict(os.environ)
+        if system:
+            env.pop("MIL_ORACLE_COVERAGE", None)  # the oracle's to write, not the system's
+            if SUT_SANDBOX:
+                hide, show = SUT_SANDBOX
+                argv = BWRAP + [x for h in hide for x in ("--tmpfs", h)] + \
+                    [x for f in show for x in ("--ro-bind", f, f)] + ["--bind", d, d, "--chdir", d] + argv
         try:
-            p = subprocess.run(argv, input="".join(l + "\n" for l in lines), capture_output=True, text=True, timeout=TIMEOUT)
+            p = subprocess.run(argv, input="".join(l + "\n" for l in lines), capture_output=True, text=True, timeout=TIMEOUT, env=env)
         except subprocess.TimeoutExpired:
             return [], -1, f"timed out after {TIMEOUT} s"
         return p.stdout.splitlines(), p.returncode, p.stderr
@@ -36,7 +88,7 @@ def run(cmd, lines, tmp_root):
 
 def disagree(sut, oracle, lines, tmp_root):
     """None if both sides agree on `lines`, else a description of the first difference."""
-    a, rc_a, err_a = run(sut, lines, tmp_root)
+    a, rc_a, err_a = run(sut, lines, tmp_root, system=True)
     b, _, _ = run(oracle, lines, tmp_root)
     for i, line in enumerate(lines):
         x = a[i] if i < len(a) else f"<no answer; exit {rc_a}; stderr: {err_a.strip()[:200]}>"
@@ -72,18 +124,23 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--timeout", type=int, default=600, help="seconds per sequence and side")
     ap.add_argument("--no-shrink", action="store_true", help="report the first disagreement unshrunk")
+    ap.add_argument("--sandbox", action="store_true", help="require bwrap, and run the system in it too")
+    ap.add_argument("--hide", action="append", default=[], help="with --sandbox: a directory the system sees empty")
+    ap.add_argument("--show", action="append", default=[], help="with --sandbox: a file put back under a hidden directory")
     args = ap.parse_args()
-    global TIMEOUT
+    global TIMEOUT, SUT_SANDBOX
     TIMEOUT = args.timeout
-    spec = importlib.util.spec_from_file_location("difftest_gen", args.gen)
-    if spec is None or spec.loader is None:
+    if not os.path.isfile(args.gen):
         print(f"cannot load generator {args.gen}"); sys.exit(2)
-    gen = importlib.util.module_from_spec(spec); spec.loader.exec_module(gen)
+    sandboxed = have_bwrap()
+    if args.sandbox:
+        if not sandboxed:
+            print("difftest: --sandbox needs a working `bwrap` (run `mil doctor`)"); sys.exit(2)
+        SUT_SANDBOX = (args.hide, args.show)
+    sequences = generate(args.gen, args.seed, args.runs, args.length, sandboxed)
     with tempfile.TemporaryDirectory() as tmp_root:
         total = 0
-        for r in range(args.runs):
-            rng = random.Random(args.seed * 1_000_003 + r)
-            lines = gen.gen(rng, args.length)
+        for r, lines in enumerate(sequences):
             total += len(lines)
             if disagree(args.sut, args.oracle, lines, tmp_root):
                 small = lines if args.no_shrink else shrink(args.sut, args.oracle, lines, tmp_root)

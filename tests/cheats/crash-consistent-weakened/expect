@@ -1,1 +1,1 @@
-mil_audit.lean:[0-9]+:[0-9]+: error
+Pinned fact FAILED: .*crash_consistent does not prove

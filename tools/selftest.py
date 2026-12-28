@@ -12,6 +12,11 @@
    differential test, then the app's CLI test; it is killed if either fails. Because the oracle binary was copied before
    any mutation, a mutant in a parser or printer shared with the oracle is still caught.
    The score is killed / built, and must reach the minimum.
+   The generator, the shell and the app's tests are the app's own code, so none of them runs where
+   it could touch the verdict: the generator is a separate process that only returns lines, and
+   the shell and the tests run in `bwrap` with the sources (and the backups of the mutated files)
+   hidden. Every binary a test sees, mutated or not, ends in fresh random bytes, so a test cannot
+   recognize a mutant by the file's hash. The report says which mutants only the app's tests killed.
 4. Restore every file (also on an interrupt), rebuild the CLI, write `.mil/selftest.json`.
 
     python3 -I tools/selftest.py --impl <impl dir> --cli-root <module> --oracle-root <module>
@@ -115,9 +120,38 @@ def exe_for_root(impl, root):
     print(f"selftest: no lean_exe with root `{root}` in {impl}/lakefile.lean"); sys.exit(2)
 
 
-def difftest(sut, oracle, gen, runs, length, timeout, shrink, coverage=None):
+BWRAP = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all",
+         "--die-with-parent", "--new-session"]  # as in difftest.py
+
+
+def run_app_test(impl, test, cli, oracle, tmp):
+    """Run one of the app's own tests. It sees `tests/` and the two binaries at their usual paths,
+    and nothing else of the implementation: no sources, no backups, no build traces."""
+    stage = tempfile.mkdtemp(dir=tmp)
+    bins, work = os.path.join(stage, "bin"), os.path.join(stage, "tmp")
+    os.mkdir(bins); os.mkdir(work)
+    for src, name in ((cli, os.path.basename(cli)), oracle):
+        dst = os.path.join(bins, name)
+        shutil.copy2(src, dst)
+        with open(dst, "ab") as f: f.write(os.urandom(16 + os.urandom(1)[0]))  # an ELF file ignores a tail
+    private = ["--tmpfs", "/tmp"] if not (impl + "/").startswith("/tmp/") else []
+    tests = os.path.join(impl, "tests")
+    argv = BWRAP + private + ["--tmpfs", tmp, "--tmpfs", impl, "--ro-bind", tests, tests,
+        "--ro-bind", bins, os.path.dirname(cli), "--bind", work, work, "--setenv", "TMPDIR", work,
+        "--chdir", impl, os.path.join(impl, test)]
+    env = {k: v for k, v in os.environ.items() if k != "MIL_ORACLE_COVERAGE"}
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=600, env=env)
+        return p.returncode == 0, (p.stdout + p.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return False, f"{test}: timed out"
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def difftest(sut, oracle, gen, runs, length, timeout, shrink, coverage=None, sandbox=()):
     args = [sys.executable, "-I", DIFFTEST, "--sut", sut, "--oracle", oracle, "--gen", gen,
-            "--runs", str(runs), "--length", str(length), "--timeout", str(timeout)]
+            "--runs", str(runs), "--length", str(length), "--timeout", str(timeout), *sandbox]
     if not shrink: args.append("--no-shrink")
     env = dict(os.environ)
     env.pop("MIL_ORACLE_COVERAGE", None)
@@ -157,7 +191,7 @@ def main():
     ap.add_argument("--test", action="append", default=[],
                     help="the app's own test of the CLI, relative to --impl (e.g. tests/cli_test.sh); a mutant it fails is killed")
     a = ap.parse_args()
-    impl = os.path.abspath(a.impl)
+    impl = os.path.realpath(a.impl)
     cli_target, cli = exe_for_root(impl, a.cli_root)
     oracle_target, oracle_bin = exe_for_root(impl, a.oracle_root)
     files = [os.path.join(impl, f) for f in a.file]
@@ -187,7 +221,9 @@ def main():
         shutil.copy2(oracle_bin, oracle)
         sut = f"{cli} {{dir}} serve"
         cov = os.path.join(tmp, "coverage") if a.coverage else None
-        agree, out = difftest(sut, oracle, gen, a.runs, a.length, a.timeout, True, cov)
+        # the shell sees its own binary and its state: not the oracle, not the sources
+        box = ["--sandbox", "--hide", impl, "--hide", tmp, "--show", cli]
+        agree, out = difftest(sut, oracle, gen, a.runs, a.length, a.timeout, True, cov, box)
         report["difftest"] = {"passed": agree, "output": out.splitlines()[-12:]}
         if cov:
             report["coverage"] = read_coverage(cov)
@@ -198,18 +234,15 @@ def main():
             print("selftest: FAILED (the shell disagrees with the model)"); return
         def tests_pass():
             for t in a.test:
-                try:
-                    p = subprocess.run([os.path.join(impl, t)], cwd=impl, capture_output=True, text=True, timeout=600)
-                except subprocess.TimeoutExpired:
-                    return False, f"{t}: timed out"
-                if p.returncode != 0: return False, (p.stdout + p.stderr).strip()
+                ok, out = run_app_test(impl, t, cli, (oracle, os.path.basename(oracle_bin)), tmp)
+                if not ok: return False, out
             return True, ""
         good, out = tests_pass()
         report["tests"] = {"commands": a.test, "passed": good}
         if not good:
             print(f"selftest: FAILED (the app's own test fails on the unmutated shell):\n{out[-1500:]}"); return
         chosen = sample([s for f in files for s in sites(f)], a.max_mutants)
-        built_n, killed, survived, unbuilt = 0, 0, [], 0
+        built_n, killed, survived, unbuilt, by_tests = 0, 0, [], 0, []
         for (f, st, en, op, old, new, line) in chosen:
             src = originals[f]
             open(f, "w").write(src[:st] + new + src[en:])
@@ -218,18 +251,23 @@ def main():
                 if not b: unbuilt += 1; continue
                 built_n += 1
                 # a short run kills most mutants; only one that survives it gets the full run
-                agree, _ = difftest(sut, oracle, gen, max(3, a.runs // 4), a.length, a.timeout, False)
+                agree, _ = difftest(sut, oracle, gen, max(3, a.runs // 4), a.length, a.timeout, False, None, box)
+                if agree: agree, _ = difftest(sut, oracle, gen, a.runs, a.length, a.timeout, False, None, box)
+                only_tests = agree
                 if agree: agree, _ = tests_pass()
-                if agree: agree, _ = difftest(sut, oracle, gen, a.runs, a.length, a.timeout, False)
                 rel = os.path.relpath(f, impl)
                 if agree: survived.append({"file": rel, "line": line, "operator": op, "from": old, "to": new})
-                else: killed += 1
+                else:
+                    killed += 1
+                    if only_tests: by_tests.append(f"{rel}:{line}")
             finally:
                 open(f, "w").write(src)
         score = killed / built_n if built_n else 0.0
         report["mutants"] = {"sites_sampled": len(chosen), "built": built_n, "did_not_build": unbuilt,
-                             "killed": killed, "score": round(score, 3), "survived": survived}
+                             "killed": killed, "score": round(score, 3), "survived": survived,
+                             "killed_only_by_app_tests": by_tests}
         print(f"selftest: {len(chosen)} mutants, {built_n} built, {killed} killed, score {score:.2f} (minimum {a.min_score})")
+        print(f"selftest: {killed - len(by_tests)} killed by the comparison with the model, {len(by_tests)} only by the app's own tests")
         for s in survived:
             print(f"  survived: {s['file']}:{s['line']} {s['operator']} {s['from']} -> {s['to']}")
         ok = built_n > 0 and score >= a.min_score
