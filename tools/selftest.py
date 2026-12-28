@@ -4,7 +4,8 @@
 1. Build the CLI and the oracle. Copy the oracle binary aside: every later run uses this copy,
    built from the unmutated sources, as the reference.
 2. Differential test: `<cli> {dir} serve` against the oracle on random command sequences
-   (`tools/difftest.py`, the app's generator). It must agree on every answer. The app's own CLI
+   (`tools/difftest.py`, the app's generator). It must agree on every answer, also after `serve` is
+   stopped and after it is killed (twice in each sequence): answered commands are on disk. The app's own CLI
    test (`--test`, for the one-shot path `serve` does not reach) must pass too.
 3. Mutation testing. `mil` chooses the mutants, not the app: fixed operators applied to the
    shell's source files (string and number literals, comparisons, boolean operators), at sites
@@ -26,7 +27,7 @@
 Exit 0 when the differential test passes and the score reaches the minimum; 1 otherwise; 2 on
 usage errors.
 """
-import argparse, json, os, re, shutil, signal, subprocess, sys, tempfile
+import argparse, json, os, re, shlex, shutil, signal, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIFFTEST = os.path.join(HERE, "difftest.py")
@@ -98,9 +99,15 @@ def sites(path):
     return out
 
 
-def sample(all_sites, k):
+def sample(all_sites, k, per_file=3):
+    """At most `k` sites, evenly spread, then more where a file has fewer than `per_file` (or all it has)."""
     if len(all_sites) <= k: return all_sites
-    return [all_sites[(i * len(all_sites)) // k] for i in range(k)]
+    chosen = {(i * len(all_sites)) // k for i in range(k)}
+    for f in {s[0] for s in all_sites}:
+        mine = [i for i, s in enumerate(all_sites) if s[0] == f]
+        lacking = min(per_file, len(mine)) - len(chosen.intersection(mine))
+        chosen.update([i for i in mine if i not in chosen][:max(0, lacking)])
+    return [all_sites[i] for i in sorted(chosen)]
 
 
 BUILD = ["lake", "build"]  # `mil` passes its sandboxed command (--build)
@@ -147,15 +154,25 @@ def run_app_test(impl, test, cli, oracle, tmp):
         shutil.rmtree(stage, ignore_errors=True)
 
 
+RESTARTS = 2  # per command sequence: one at the end of input, one by SIGKILL
+
+
+class ToolFailure(Exception):
+    """The differential test itself failed (its generator, its sandbox), not the shell."""
+
+
 def difftest(sut, oracle, gen, runs, length, timeout, shrink, coverage=None, sandbox=()):
-    args = [sys.executable, "-I", DIFFTEST, "--sut", sut, "--oracle", oracle, "--gen", gen,
-            "--runs", str(runs), "--length", str(length), "--timeout", str(timeout), *sandbox]
+    args = [sys.executable, "-I", DIFFTEST, "--sut", sut, "--oracle", shlex.quote(oracle), "--gen", gen,
+            "--runs", str(runs), "--length", str(length), "--timeout", str(timeout), "--restarts", str(RESTARTS), *sandbox]
     if not shrink: args.append("--no-shrink")
     env = dict(os.environ)
     env.pop("MIL_ORACLE_COVERAGE", None)
     if coverage: env["MIL_ORACLE_COVERAGE"] = coverage
     p = subprocess.run(args, capture_output=True, text=True, env=env)
-    return p.returncode == 0, (p.stdout + p.stderr).strip()
+    out = (p.stdout + p.stderr).strip()
+    # a test that broke says nothing about the shell: it must not count as a mutant caught
+    if p.returncode != 0 and "difftest: DISAGREEMENT" not in p.stdout: raise ToolFailure(out)
+    return p.returncode == 0, out
 
 
 def read_coverage(path):
@@ -220,7 +237,7 @@ def main():
             if not built: print(f"selftest: `lake build {t}` failed:\n{log[-2000:]}"); sys.exit(1)
         oracle = os.path.join(tmp, "oracle")
         shutil.copy2(oracle_bin, oracle)
-        sut = f"{cli} {{dir}} serve"
+        sut = f"{shlex.quote(cli)} {{dir}} serve"
         cov = os.path.join(tmp, "coverage") if a.coverage else None
         # the shell sees its own binary and its state: not the oracle, not the sources
         box = ["--sandbox", "--hide", impl, "--hide", tmp, "--show", cli]
@@ -276,6 +293,8 @@ def main():
         elif not ok: print("selftest: FAILED (mutation score below the minimum: the tests miss changes to the shell)")
     except KeyboardInterrupt:
         print("selftest: interrupted")
+    except ToolFailure as e:
+        print(f"selftest: FAILED (the differential test could not run):\n{str(e)[-1500:]}")
     finally:
         restore()
         shutil.rmtree(tmp, ignore_errors=True)

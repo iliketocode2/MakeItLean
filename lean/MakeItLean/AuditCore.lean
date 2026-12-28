@@ -60,10 +60,13 @@ def swappedCode (env : Environment) (n : Name) (ci : ConstantInfo) : List String
 
 /-- Are `c = T.ctorIdx` and `c._impl` the pair Lean generates for the number of a value's constructor:
 `fun … x => T.casesOn x 0 1 2 …` and `fun … x => getObjTagNat T x`? Read off both bodies, since the
-names prove nothing: anyone can write both. -/
+names prove nothing: anyone can write both. Lean makes the pair only for a type with several constructors,
+and next to the type: one with a single constructor may be stored as its field, and types the runtime knows (`Int`)
+have no constructor number to read. -/
 def isCtorIdxImpl (env : Environment) (c : Name) : Bool := Id.run do
   let .str t "ctorIdx" := c | return false
   let some (.inductInfo ind) := env.find? t | return false
+  unless ind.numCtors ≥ 2 && moduleOf env t == moduleOf env c do return false
   let some (.defnInfo d) := env.find? c | return false
   let mut b := d.value
   while b.isLambda do b := b.bindingBody!
@@ -268,11 +271,18 @@ def checkVerified (env : Environment) (pfxs shells : List Name) : Except (Array 
         then s!"verified code depends on {c}, an @[extern] with a body: the proofs check the body, the program runs the external code"
         else s!"verified code depends on {c}, which is @[{why}]: the proofs check its body, the program runs other code")
     todo := todo ++ ci.getUsedConstantsAsSet.toList.toArray
+  -- not even through a helper: a `local csimp` lemma there, proven and recorded nowhere, could swap a
+  -- function for one of the shell's, whose compiled code nobody proved. Imports are listed first.
+  let mut viaShell : NameMap Name := {}
   for i in [0:env.header.moduleNames.size] do
     let m := env.header.moduleNames[i]!
+    for imp in env.header.moduleData[i]!.imports do
+      if shells.any (·.isPrefixOf imp.module) then viaShell := viaShell.insert m imp.module
+      else if let some s := viaShell.find? imp.module then viaShell := viaShell.insert m s
     if verified m then
-      for imp in env.header.moduleData[i]!.imports do
-        if shells.any (·.isPrefixOf imp.module) then bad := bad.push s!"{m} imports {imp.module}"
+      if let some s := viaShell.find? m then
+        let direct := env.header.moduleData[i]!.imports.any (·.module == s)
+        bad := bad.push s!"{m} imports {s}{if direct then "" else " (through another module)"}"
   -- an audit that sees nothing proves nothing (a misspelt prefix, a module not imported)
   if nThm + nDef == 0 then
     bad := bad.push s!"no theorems or definitions found under {pfxs} (misspelt, or not imported?)"
@@ -299,8 +309,9 @@ def checkShellCalls (env : Environment) (entry root : Name) (want : List Name) :
   if missing.isEmpty then return s!"Shell gate: OK ({entry} reaches {want})"
   throw #[s!"Shell gate: {entry} never reaches {missing} (the shell bypasses the verified code)"]
 
-/-- The unproven-theorem gate: every theorem outside the core library rests on the three standard
-axioms, and no other axiom is declared. A theorem whose statement names an implementation hole (a
+/-- The unproven-theorem gate: every theorem outside the core library, and in the implementation every
+definition too (a `def` can hold a proof, and `local csimp` lemmas are recorded nowhere), rests on the three
+standard axioms, and no other axiom is declared. A theorem whose statement names an implementation hole (a
 declaration documented `IMPLEMENTATION HOLE`) may be open, but only where `mayHoldHoles` allows:
 an implementation that writes those words in its own comment gets no exemption. -/
 def checkNoUnproven (env : Environment) (mayHoldHoles : Name → Bool := fun _ => true) :
@@ -320,11 +331,11 @@ def checkNoUnproven (env : Environment) (mayHoldHoles : Name → Bool := fun _ =
     | .axiomInfo _ => unless standardAxioms.contains n do bad := bad.push s!"axiom {n} is declared in {m}"
     | .thmInfo t =>
       unless mayHoldHoles m && t.type.getUsedConstants.any holes.contains do roots := roots.push n
-    | _ => pure ()
+    | _ => unless mayHoldHoles m do roots := roots.push n
   bad := bad ++ axiomReport env roots
   if bad.isEmpty then
-    return .ok s!"Unproven-theorem gate: OK ({roots.size} theorems outside the core library, on standard axioms)"
-  return .error (#["Unproven-theorem gate FAILED (an unproven theorem compiled with the shell or the oracle can change the code they run):"] ++ bad.qsort (· < ·))
+    return .ok s!"Unproven-theorem gate: OK ({roots.size} theorems and implementation definitions, on standard axioms)"
+  return .error (#["Unproven-theorem gate FAILED (an unproven statement compiled with the shell or the oracle can change the code they run):"] ++ bad.qsort (· < ·))
 
 /-- Does `tok` look like a Lean name rather than prose, a command or a file? It is an identifier
 with an underscore, an inner capital (`pickOk`) or a dot path (`LedgerImpl.pick`). -/

@@ -12,12 +12,12 @@ A framework that lets AI coding agents build applications **spec-first in Lean 4
   - Code that is not proven, such as a TypeScript HTTP shell, is differentially tested against the
     Lean reference model.
   - `TRUST.md` says which is which.
-- **Agents cannot cheat quietly.**
+- **Known ways to cheat are refused**, each with a test ([what is not covered](docs/GUARANTEES.md)).
   - Each app's audit rejects `sorry`, custom axioms, `native_decide`, weakened statements and
     redefined spec definitions.
   - For Claude Code, hooks block edits to frozen files and keep each agent role to its own files.
 
-Status: research prototype, version 0.6.0 ([versions and compatibility](docs/COMPATIBILITY.md)).
+Status: research prototype, version 0.7.1 ([versions and compatibility](docs/COMPATIBILITY.md)).
 
 **New here? Read [docs/GUIDE.md](docs/GUIDE.md)**: installing, choosing a template, the two
 approvals only you can give, and what to do when `mil` fails. What an audit does and does not

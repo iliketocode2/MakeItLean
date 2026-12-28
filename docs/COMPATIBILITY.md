@@ -57,6 +57,15 @@ sign-off. An honest app may still need a change in `impl/`:
   `List` of itself, and `@[irreducible]` on a structurally recursive function (GUIDE.md has the ways round).
 - **One executable per root**: `mil` reads which programs are the shell and the oracle from the
   declarations, so a comment, another source folder or a shared `exeName` cannot substitute one.
+- **Verified code may not import the shell through a helper either**, and every definition in `impl/`, not only
+  every theorem, must be free of `sorry` and extra axioms.
+- **The self-test stops and kills `serve`** twice in each command sequence and starts it again on the same
+  directory. `serve` must answer and flush each line before it reads the next, and an answered command must be on disk.
+- **The self-test changes every file the shell is built from**, not only `Shell.lean` and `Text.lean` (the
+  modules the audit verifies excepted). An app with more shell files may have new survivors to explain in `TRUST.md`.
+- **`mil audit` starts from a clean build**: it removes `impl/.lake/build`, other programs built there included.
+- **The verdict names programs nobody checked** (`PROGRAM NOT CHECKED: …`): any executable of a pure app or library,
+  and any besides the shell and the oracle.
 - Builds, the proof check, the audit and the self-test run the implementation's code in a sandbox (`bwrap`).
 - New: `mil build`. A dependency may use `lakefile.toml`.
 

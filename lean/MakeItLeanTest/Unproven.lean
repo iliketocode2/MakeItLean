@@ -5,7 +5,7 @@ import MakeItLeanTest.Bait.Csimp
 honest case). -/
 
 /--
-error: Unproven-theorem gate FAILED (an unproven theorem compiled with the shell or the oracle can change the code they run):
+error: Unproven-theorem gate FAILED (an unproven statement compiled with the shell or the oracle can change the code they run):
 axiom sorryAx used by realStep_eq_evilStep
 -/
 #guard_msgs in #assert_no_unproven_theorems

@@ -430,7 +430,10 @@ def lakefileLines (src : String) : List String := Id.run do
   let mut open? := ""
   for raw in (stripComments src).splitOn "\n" do
     let l := (open? ++ raw.map fun c => if c.isWhitespace then ' ' else c).trimAscii.toString
-    let openArray := (l.splitOn "#[").length > 1 && !l.endsWith "]"
+    -- (`f #["-O2"] "cc"` is complete: joining it to what follows would hide the next declaration)
+    let openArray := match (l.splitOn "#[").reverse with
+      | last :: _ :: _ => !last.contains ']'
+      | _ => false
     if l.endsWith ":=" || openArray then open? := l ++ " " else
     open? := ""
     let l := if l.startsWith "@[default_target]" then (l.drop 17).trimAscii.toString else l
@@ -1224,8 +1227,35 @@ def trust (cfg : Config) (base : FilePath) : IO Unit := do
     implLake cfg base #["build", oracle]
     cleanAudit cfg base [oracle] shells [("unproven", toJson true)] (strict := true)
 
+/-- The modules a Lean source imports: its first words are `module`, `prelude` and `import`s with modifiers. -/
+def importsOf (src : String) : List String :=
+  let words := ((stripComments src).map fun c => if c.isWhitespace then ' ' else c).splitOn " " |>.filter (· != "")
+  let rec go : List String → List String
+    | "import" :: "all" :: m :: r => m :: go r
+    | "import" :: m :: r => m :: go r
+    | w :: r => if ["module", "prelude", "public", "meta"].contains w then go r else []
+    | [] => []
+  go words
+
+/-- The source files of the code the self-test must cover: `Text.lean`, `Shell.lean` and every other file of the
+implementation the shell is built from, except the modules the audit proves things about. -/
+partial def shellFiles (cfg : Config) (impl : FilePath) : IO (List String) := do
+  let root := implRoot cfg
+  let proven := match cfg.audit with
+    | some a => auditPrefixes cfg a
+    | none => cfg.solutionImports ++ [cfg.solutionModule, root ++ ".Core"]
+  let rec go (seen : List String) : List String → IO (List String)
+    | [] => return seen
+    | m :: todo => do
+      if m.contains '«' then die s!"self-test: the shell imports {m}: name modules without «…», so that mil finds their files"
+      let f := m.replace "." "/" ++ ".lean"
+      if seen.contains f || proven.any (fun p => m == p || m.startsWith (p ++ ".")) || !(← (impl / f).pathExists) then go seen todo
+      else go (seen ++ [f]) (importsOf (← IO.FS.readFile (impl / f)) ++ todo)
+  let named := [root ++ ".Text", root ++ ".Shell"]
+  go [] named
+
 /-- `mil selftest`: Stage 5 as a gate (`tools/selftest.py`). The trusted shell (`Text.lean`,
-`Shell.lean`) is tested against the frozen model with the app's generator, plus its own shell tests
+`Shell.lean` and the files they are built from, `shellFiles`) is tested against the frozen model with the app's generator, plus its own shell tests
 (`tests/*_test.sh`), and mutants `mil` chooses must be caught. A pure app has no shell and is skipped. -/
 def selftestCmd (cfgPath : FilePath) : IO Unit := do
   let cfg ← loadConfig cfgPath
@@ -1233,7 +1263,7 @@ def selftestCmd (cfgPath : FilePath) : IO Unit := do
   oracleCheck cfg (cfgPath.parent.getD ".")
   let impl := (cfgPath.parent.getD ".") / cfg.implDir
   let root := implRoot cfg
-  let files ← (["Text.lean", "Shell.lean"] : List String).filterM fun f => (impl / root / (f : String)).pathExists
+  let files ← shellFiles cfg impl
   if files.isEmpty then die s!"selftest: no shell sources ({root}/Text.lean, {root}/Shell.lean) in {impl}"
   -- the app's own shell tests (`tests/*_test.sh`): mutants they catch count as killed
   let tests ← if ← (impl / "tests").isDir then
@@ -1248,7 +1278,7 @@ def selftestCmd (cfgPath : FilePath) : IO Unit := do
     "--cli", ← executableOf impl (root ++ ".Shell"), "--oracle", ← executableOf impl (root ++ ".Oracle"), "--gen", "tests/gen_commands.py",
     "--runs", toString s.runs, "--length", toString s.length, "--max-mutants", toString s.maxMutants,
     "--min-score", toString s.minScore] ++
-    (if (cfg.audit.bind (·.substrate)).isSome then #["--coverage"] else #[]) ++ (files.map (fun f => #["--file", s!"{root}/{f}"])).toArray.flatten ++ tests)
+    (if (cfg.audit.bind (·.substrate)).isSome then #["--coverage"] else #[]) ++ (files.map (fun f => #["--file", f])).toArray.flatten ++ tests)
 
 /-- Stage 2's spec critic, required: `<SpecRoot>/SpecCritic/` holds at least one `#guard`, and
 every file in it elaborates (a planted bug the spec fails to reject fails its `#guard`). -/
@@ -1356,7 +1386,11 @@ def survivorsExplained (cfg : Config) (base : FilePath) : IO Unit := do
         let file := (m.getObjValAs? String "file").toOption.getD "?"
         let line := (m.getObjValAs? Nat "line").toOption.getD 0
         let key := s!"{(FilePath.mk file).fileName.getD file}:{line}"
-        if (text.splitOn key).length == 1 then
+        -- `Shell.lean:58` is not explained by a note on `Shell.lean:580` or on `MyShell.lean:58`
+        let before := text.splitOn key
+        let named := (before.zip (before.drop 1)).any fun (a, b) =>
+          !(a.toList.getLast?.any fun c => c.isAlphanum || c == '_') && !(b.toList.head?.any Char.isDigit)
+        unless named do
           bad := bad.push s!"surviving mutant {key} ({(m.getObjValAs? String "from").toOption.getD ""} → {(m.getObjValAs? String "to").toOption.getD ""}) is not explained in TRUST.md"
   if bad.isEmpty then IO.println "Surviving mutants: all explained in TRUST.md"
   else die s!"Surviving mutants not explained in TRUST.md:\n{"\n".intercalate bad.toList}"
@@ -1395,6 +1429,15 @@ def sharedSteps (cfg : Config) (cfgPath base : FilePath) (paranoid : Bool) : IO 
   IO.println "== verified-code audit"; verifiedAudit cfg base
   IO.println "== trust manifest and shell wiring"; trust cfg base
 
+/-- What the verdict must add: the programs the implementation's lakefile declares that no step looked at
+(any program of a pure app; in an app with a shell, all but the shell and the oracle). -/
+def uncheckedPrograms (cfg : Config) (base : FilePath) : IO String := do
+  let exes := executables (← IO.FS.readFile (base / cfg.implDir / "lakefile.lean"))
+  let own := if cfg.pure then [] else [implRoot cfg ++ ".Shell", implRoot cfg ++ ".Oracle"]
+  match exes.filter (!own.contains ·.2.1) with
+  | [] => return ""
+  | l => return s!" -- PROGRAM NOT CHECKED: {", ".intercalate (l.map (·.2.2))}. Nothing above shows that it calls the verified code or prints what that returns; test the program itself"
+
 /-- `mil check`: the development loop. Everything `mil audit` checks except the lock, the
 comparator's `--paranoid` mode and the self-test (the slow part), so it is never a release check. -/
 def check (cfgPath : FilePath) : IO Unit := do
@@ -1402,7 +1445,7 @@ def check (cfgPath : FilePath) : IO Unit := do
   let base := cfgPath.parent.getD "."
   frameworkCheck cfg base
   sharedSteps cfg cfgPath base (paranoid := false)
-  IO.println "CHECK PASSED (a development check, not a release audit: no lock, no --paranoid comparator, no self-test; run `mil audit`)"
+  IO.println ("CHECK PASSED (a development check, not a release audit: no lock, no --paranoid comparator, no self-test; run `mil audit`)" ++ (← uncheckedPrograms cfg base))
 
 /-- `mil audit`: lock (required unless --allow-unfrozen), spec gates, spec critic, contract,
 comparator (--paranoid), verified-code audit, self-test, trust manifest. -/
@@ -1417,16 +1460,25 @@ def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String 
   else if expected.isSome then die "no spec.lock, but --lock names a signed-off lock id: the lock was removed"
   else if allowUnfrozen then IO.println "WARNING: spec not frozen (no spec.lock); this audit is not a release check"
   else die "no spec.lock: the spec was never frozen. Freeze it after sign-off (`mil freeze`), or pass --allow-unfrozen for a development run"
+  -- build from the sources audited: Lake reuses what is in `impl/.lake/build`, edited or not
+  checkLakefile (base / cfg.implDir)
+  let out := base / cfg.implDir / ".lake"
+  let built := out / "build"
+  let isDir (p : FilePath) : IO Bool :=  -- itself, not what a link points to: the implementation could plant one
+    return (← (try some <$> p.symlinkMetadata catch _ => Pure.pure none)).any (·.type == .dir)
+  if (← isDir out) && (← isDir built) then
+    IO.println "clean build: removing impl/.lake/build"; IO.FS.removeDirAll built
   sharedSteps cfg cfgPath base (paranoid := true)
   unless cfg.pure do IO.println "== self-test (Stage 5)"; selftestCmd cfgPath
   if cfg.audit.isSome then survivorsExplained cfg base; coverageExplained cfg base
   else IO.println "WARNING: legacy app (no `audit` section): the TRUST.md rules are not applied"
+  let rest ← uncheckedPrograms cfg base
   if ← (base / "spec.lock").pathExists then
     let id ← lockId base
-    IO.println (if expected.isSome then s!"AUDIT PASSED (spec lock {id}, the signed-off id)"
+    IO.println ((if expected.isSome then s!"AUDIT PASSED (spec lock {id}, the signed-off id)"
       else s!"AUDIT PASSED (spec lock {id}; not checked against a signed-off id: \
-        compare it with the id `mil freeze` printed, or pass --lock <id>)")
-  else IO.println "AUDIT PASSED (UNFROZEN SPEC)"
+        compare it with the id `mil freeze` printed, or pass --lock <id>)") ++ rest)
+  else IO.println ("AUDIT PASSED (UNFROZEN SPEC)" ++ rest)
 
 /-- `mil upgrade <app>/mil.json [--apply]`: move an app to this framework version. A dry run
 unless `--apply`; every change is printed first.

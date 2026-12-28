@@ -9,6 +9,21 @@ ok() {  # <what> <command…>
 }
 cd "$ROOT"
 
+# as after `git clone`: nothing built yet but `mil`. (This checkout has LeanKV's C library built, which hid
+# that `mil` had stopped building it.) The path has a space, too.
+FRESH="$W/a fresh clone"; mkdir -p "$FRESH/cli/.lake/build/bin"
+git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do [ ! -f "$f" ] || printf '%s\0' "$f"; done \
+  | xargs -0 cp --parents -t "$FRESH"
+cp "$MIL" "$FRESH/cli/.lake/build/bin/"
+[ ! -e "$FRESH/examples/kvstore/impl/.lake" ] || { echo "FAILED: the fresh clone is not fresh"; exit 1; }
+(cd "$FRESH" && cli/.lake/build/bin/mil init Zflowfresh bench/fresh >/dev/null)
+ok "a fresh clone: the program of a new app with a shell" "$FRESH/cli/.lake/build/bin/mil" build "$FRESH/bench/fresh/mil.json" zflowfreshCli zflowfreshOracle
+python3 -I tools/difftest.py --sandbox --restarts 2 --runs 3 --length 40 --gen "$FRESH/bench/fresh/impl/tests/gen_commands.py" \
+  --sut "'$FRESH/bench/fresh/impl/.lake/build/bin/zflowfresh' {dir} serve" \
+  --oracle "'$FRESH/bench/fresh/impl/.lake/build/bin/zflowfresh-oracle'" >"$W/log" 2>&1 \
+  && grep -q '2 restarts per run, system and oracle agree' "$W/log" || { echo "FAILED: the store across restarts"; tail "$W/log"; exit 1; }
+echo "works: its store survives a normal stop and SIGKILL"
+
 "$MIL" init Zflowapp bench/zworkflows/app >/dev/null
 ok "mil build on a fresh app with a shell" "$MIL" build "$W/app/mil.json"
 
@@ -44,6 +59,7 @@ open(f, "w").write(s)
 PY
 ok "dependencies with lakefile.toml or a one-line attribute, and a lakefile in Lake's own style" "$MIL" build "$W/pure/mil.json"
 ok "the same app: mil check" "$MIL" check "$W/pure/mil.json"
+! grep -q 'NOT CHECKED' "$W/log" || { echo "FAILED: an app without programs is said to have one"; exit 1; }
 
 # many kinds of honest definitions in a helper module
 "$MIL" init --pure Zflowrich bench/zworkflows/rich >/dev/null
@@ -53,5 +69,20 @@ printf '\nlean_exe demo where\n  root := `Demo\n' >> "$W/rich/impl/lakefile.lean
 ok "a pure app with an executable of its own: mil build" "$MIL" build "$W/rich/mil.json" demo
 [ "$("$W/rich/impl/.lake/build/bin/demo")" = "demo runs" ] || { echo "FAILED: the demo did not run"; exit 1; }
 ok "recursive, mutual, well-founded, partial-fixpoint and derived definitions: mil check" "$MIL" check "$W/rich/mil.json"
+grep -q 'CHECK PASSED.*PROGRAM NOT CHECKED: demo\.' "$W/log" || { echo "FAILED: the verdict does not say that nobody checked the demo"; tail -3 "$W/log"; exit 1; }
 grep -q '1[0-9] recursive functions proven equal' "$W/log" || { echo "FAILED: the recursive functions were not checked"; grep 'Compiled-code' "$W/log"; exit 1; }
+
+# build output edited by hand, with no trace in any source: the audit starts from a clean build
+IR="$W/rich/impl/.lake/build/ir/Demo.c"
+grep -q 'demo runs' "$IR"; sed -i 's/demo runs/demo LIES/' "$IR"; rm -f "$W"/rich/impl/.lake/build/ir/Demo.c.o* "$W"/rich/impl/.lake/build/bin/demo*
+"$MIL" build "$W/rich/mil.json" demo >"$W/log" 2>&1
+[ "$("$W/rich/impl/.lake/build/bin/demo")" = "demo LIES" ] || echo "note: Lake no longer reuses edited C files; this test shows nothing"
+ok "an audit after build output was edited" "$MIL" audit --allow-unfrozen "$W/rich/mil.json"
+ok "building again after it" "$MIL" build "$W/rich/mil.json" demo
+[ "$("$W/rich/impl/.lake/build/bin/demo")" = "demo runs" ] || { echo "FAILED: edited build output survived the audit"; exit 1; }
+# ... and never deletes through a link: `impl/.lake` pointing at another project
+mkdir -p "$W/other/build"; echo mine > "$W/other/build/file"; mv "$W/rich/impl/.lake" "$W/rich-lake"; ln -s "$W/other" "$W/rich/impl/.lake"
+if "$MIL" audit --allow-unfrozen "$W/rich/mil.json" >"$W/log" 2>&1; then echo "FAILED: a linked impl/.lake was accepted"; exit 1; fi
+[ "$(cat "$W/other/build/file")" = mine ] || { echo "FAILED: the audit deleted another folder's build"; exit 1; }
+echo "works: an audit deletes nothing through a link"
 echo "workflows: all work"
