@@ -13,3 +13,5 @@
 1. **The spec itself:** that the precondition and postcondition say what the requirements mean
    (the user's sign-off; the worked examples check it on the listed inputs only).
 2. **The Lean compiler and runtime.**
+3. **The bridge program** (`bridge/Main.lean`): tested against the spec (`bridge/test.py`), not proven, and
+   not looked at by `mil audit`.

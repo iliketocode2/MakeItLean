@@ -1002,10 +1002,18 @@ def init (name dir : String) (template : String := "app") (agent : Option String
   if ← (FilePath.mk dir).pathExists then die s!"{dir} already exists"
   IO.FS.createDirAll ((FilePath.mk dir).parent.getD ".")
   run "cp" #["-r", tmpl.toString, dir]
+  -- the parts of `bridge/` that are the same for every app
+  if ← (tmpl / "bridge").pathExists then
+    run "cp" #["-r", (root / "templates" / "bridge").toString ++ "/.", (FilePath.mk dir / "bridge").toString]
   let absDir ← IO.FS.realPath dir
   let inside := (comps root).isPrefixOf (comps absDir)
   let up := "/".intercalate (((comps absDir).drop (comps root).length).map fun _ => "..")
   let (url, rev) ← if inside then Pure.pure ("", "") else gitSource root
+  -- GitHub's check of the app, for the repository it is in (it needs a framework commit to fetch)
+  unless inside do run "cp" #["-r", (root / "templates" / "ci").toString, dir]
+  let inRepo ← IO.Process.output { cmd := "git", args := #["-C", dir, "rev-parse", "--show-prefix"] }
+  let appPath := if inRepo.exitCode != 0 || inRepo.stdout.trimAscii.isEmpty then "."
+    else (inRepo.stdout.trimAscii.toString.dropEndWhile (· == '/')).toString
   let files := (← capture "find" #[dir, "-type", "f"]).splitOn "\n" |>.filter (· != "")
   let lower := name.decapitalize
   for f in files do
@@ -1013,6 +1021,7 @@ def init (name dir : String) (template : String := "app") (agent : Option String
     -- MIL_TOOLS: the framework's tools/ directory, as seen from the app's impl/ directory
     let s := if inside then (s.replace "MIL_TOOLS" ("../" ++ up ++ "/tools")).replace "MIL_ROOT" up
       else gitRequires (s.replace "MIL_TOOLS" ("${MIL_HOME:-" ++ root.toString ++ "}/tools")) url rev
+    let s := ((s.replace "MIL_FRAMEWORK_URL" url).replace "MIL_FRAMEWORK_REV" rev).replace "APP_PATH" appPath
     IO.FS.writeFile f s
   for d in (← capture "find" #[dir, "-depth", "-name", "*AppName*"]).splitOn "\n" |>.filter (· != "") do
     run "mv" #[d, d.replace "AppName" name]

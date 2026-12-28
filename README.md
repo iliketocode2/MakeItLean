@@ -21,7 +21,8 @@ Status: research prototype, version 0.7.1 ([versions and compatibility](docs/COM
 
 **New here? Read [docs/GUIDE.md](docs/GUIDE.md)**: installing, choosing a template, the two
 approvals only you can give, and what to do when `mil` fails. What an audit does and does not
-guarantee: [docs/GUARANTEES.md](docs/GUARANTEES.md). The design is in [docs/PLAN.md](docs/PLAN.md),
+guarantee: [docs/GUARANTEES.md](docs/GUARANTEES.md). Calling a proven rule from your own
+application, and checking it in CI: [docs/INTEGRATION.md](docs/INTEGRATION.md). The design is in [docs/PLAN.md](docs/PLAN.md),
 current work in [docs/PHASE6.md](docs/PHASE6.md).
 
 ## Install

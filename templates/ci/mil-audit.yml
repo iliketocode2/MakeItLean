@@ -1,0 +1,71 @@
+# Audits AppName on every push and pull request, then builds and tests its bridge from the same commit.
+#
+# To switch it on:
+#   1. Copy this file to .github/workflows/ at the top of your repository, as mil-audit-AppName.yml.
+#   2. In the repository's settings, under Secrets and variables > Actions > Variables, add
+#      MIL_LOCK_AppName with the lock id `mil freeze` printed.
+#   3. Protect it: whoever can change this file can switch the check off. Require this check and a
+#      review by a person before merging, with CODEOWNERS on .github/, this app's spec and bridge/.
+#
+# The framework commit is named here, not read from the app, so that a change to the app cannot choose
+# the program that checks it. After `mil upgrade`, update MIL_REV too.
+name: mil audit (AppName)
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  APP: APP_PATH
+  MIL_URL: MIL_FRAMEWORK_URL
+  MIL_REV: MIL_FRAMEWORK_REV
+  LOCK: ${{ vars.MIL_LOCK_AppName }}
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Lean and the sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap python3
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build mil
+        run: |
+          git clone -q "$MIL_URL" "$RUNNER_TEMP/MakeItLean"
+          git -C "$RUNNER_TEMP/MakeItLean" checkout -q "$MIL_REV"
+          (cd "$RUNNER_TEMP/MakeItLean/cli" && lake build)
+          echo "MIL_HOME=$RUNNER_TEMP/MakeItLean" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/MakeItLean/cli/.lake/build/bin" >> "$GITHUB_PATH"
+
+      - name: Audit
+        run: |
+          if [ -z "$LOCK" ]; then echo "Set the repository variable MIL_LOCK_AppName to the signed-off lock id"; exit 1; fi
+          mil audit --lock "$LOCK" "$APP/mil.json"
+
+      - name: Bridge
+        run: |
+          if [ ! -d "$APP/bridge" ]; then echo "no bridge/ in this app"; exit 0; fi
+          cd "$APP/bridge"
+          lake build
+          python3 test.py
+          sha256sum .lake/build/bin/*-bridge
+
+      # the program to deploy: exactly the one tested above
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppName-bridge
+          path: ${{ env.APP }}/bridge/.lake/build/bin/*-bridge
+          if-no-files-found: ignore
+          include-hidden-files: true

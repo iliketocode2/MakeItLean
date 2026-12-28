@@ -98,6 +98,7 @@ if [ $QUICK -eq 0 ]; then
   check 'ACCEPTED' "$MIL" judge "$PAPP/mil.json"
   check 'Frozen' "$MIL" freeze "$PAPP/mil.json" ci-template-check
   check 'Trust gate|AUDIT' "$MIL" audit "$PAPP/mil.json"
+  check 'client_test|bridge' tests/bridge/run.sh "$PAPP"
 
   step "8c. Staged judge: a planted sorry is REJECTED; two apps judged in parallel; no root workspace"
   python3 -I - "$PAPP/impl/fill.json" <<'PY'
@@ -135,6 +136,7 @@ PY
   check 'ACCEPTED' "$MIL" judge "$LAPP/mil.json"
   check 'Frozen' "$MIL" freeze "$LAPP/mil.json" ci-template-check
   check 'AUDIT' "$MIL" audit "$LAPP/mil.json"
+  check 'client_test|bridge' tests/bridge/run.sh "$LAPP"
   # versions: an app for a newer framework, and one for an unsupported older one, are refused
   VAPP="$ROOT/bench/ztemplatecheck/zvercheck"; cp -a "$LAPP" "$VAPP"; rm -f "$VAPP/spec.lock"
   setver() { python3 -I -c "import json,sys; f=sys.argv[1]; j=json.load(open(f)); j['framework_version']=sys.argv[2]; json.dump(j,open(f,'w'),indent=2)" "$VAPP/mil.json" "$1"; }
@@ -194,10 +196,12 @@ PY2
   [ -s "$EXT/zextapp/SPEC_REVIEW.md" ] || { echo "FAILED: mil review wrote no SPEC_REVIEW.md"; exit 1; }
   check 'Frozen' "$MIL" freeze "$EXT/zextapp/mil.json" ci-external-check
   check 'AUDIT' "$MIL" audit "$EXT/zextapp/mil.json"
-  check 'created|wrote' bash -c "cd '$EXT' && '$MIL' init --pure --agent codex Zextpure zextpure"
-  check 'ACCEPTED' "$MIL" judge "$EXT/zextpure/mil.json"
-  check 'Frozen' "$MIL" freeze "$EXT/zextpure/mil.json" ci-external-check
-  check 'AUDIT' "$MIL" audit "$EXT/zextpure/mil.json"
+  # in a repository of its own, with the workflow `mil init` wrote for it
+  git init -q "$EXT/repo"; mkdir "$EXT/repo/rules"
+  check 'created|wrote' bash -c "cd '$EXT/repo' && '$MIL' init --pure --agent codex Zextpure rules/zextpure"
+  check 'ACCEPTED' "$MIL" judge "$EXT/repo/rules/zextpure/mil.json"
+  "$MIL" freeze "$EXT/repo/rules/zextpure/mil.json" ci-external-check > "$EXT/frozen"; cat "$EXT/frozen"
+  check 'mil-audit' tests/bridge/ci.py "$EXT/repo/rules/zextpure" "$(grep -oE '[0-9a-f]{64}' "$EXT/frozen" | head -1)"
   unset MIL_GIT_URL MIL_GIT_REV
 fi
 

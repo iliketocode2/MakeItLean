@@ -6,6 +6,7 @@ it meets that spec, and `mil` checks the proofs independently. You do two things
 approve the requirements, and sign off the spec. This guide is about doing both well.
 
 - What an audit guarantees and what it does not: [GUARANTEES.md](GUARANTEES.md).
+- Calling a proven rule from your application, and checking it in CI: [INTEGRATION.md](INTEGRATION.md).
 - The agent's own instructions: [agents/AGENTS.md](../agents/AGENTS.md) (you do not need to read them).
 
 ## 1. Install
@@ -125,7 +126,7 @@ is how the audit tells your lock from a forged one.
 | `spec critic: … is missing` / `no #guard` | nobody tried to break the spec | the critic adds planted bugs in `<App>/SpecCritic/` |
 | `Trust rules FAILED: row …` | `TRUST.md` claims more than its evidence | cite the theorem that proves it, or lower the status |
 | `selftest: FAILED (the shell disagrees with the model)` | the shell's answer differs from the spec's, on the shrunk sequence shown | fix the shell (`Text.lean`, `Shell.lean`). If the sequence says `restarted here`, an answered command was not on disk, or `serve` waits for more input before it answers |
-| `AUDIT PASSED … PROGRAM NOT CHECKED: …` | the proofs hold, but no step looked at that program (every program of a pure app or a library) | test the program itself: send it random inputs and compare its answers with the rule |
+| `AUDIT PASSED … PROGRAM NOT CHECKED: …` | the proofs hold, but no step looked at that program (every program of a pure app or a library) | ship the program in `bridge/` instead and run its test ([INTEGRATION.md](INTEGRATION.md)); an app from before `bridge/` existed can copy it from a new `mil init` |
 | `selftest: FAILED (the differential test could not run)` | the generator or the sandbox failed, not the shell | read the error shown; `mil doctor` checks the sandbox |
 | `selftest: FAILED (mutation score below the minimum …)` | the tests miss changes to the shell (listed as survivors) | strengthen the tests in `impl/tests/`; never weaken the generator |
 | `Surviving mutants not explained in TRUST.md` | a change no test catches is not explained | add the survivor (`Shell.lean:21`) and the reason to `TRUST.md` |

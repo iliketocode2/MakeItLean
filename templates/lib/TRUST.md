@@ -19,3 +19,5 @@
 3. **Callers keep the precondition:** `member`'s speed relies on its input being ascending. Sets
    built only with `insertSorted` from `[]` are (R1, proven); a caller that builds a list another
    way must check `Ascending` itself.
+4. **The bridge program** (`bridge/Main.lean`): tested against the spec (`bridge/test.py`), not proven, and
+   not looked at by `mil audit`.

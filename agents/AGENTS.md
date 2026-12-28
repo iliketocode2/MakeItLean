@@ -59,8 +59,13 @@ A library's spec gives a **reference implementation** of each function (the simp
 and properties that relate them. Each function is one hole, and its obligation is equality with its
 reference (`Impl.f x = f x`), possibly under a precondition the spec proves is kept (the template's
 `member` stops early because sets stay ascending: `ascending_insertSorted`). A faster implementation
-is allowed when it is proven equal. A library has no shell, so no self-test. Worked example: the
+is allowed when it is proven equal. A library has no shell, so no self-test.
+Worked example: the
 template itself (`templates/lib/`).
+
+Pure apps and libraries have a `bridge/`, the program other software calls (`docs/INTEGRATION.md`): when you
+replace the template's functions, update `Main.lean`, `Check.lean` and `cases.py` there, and run `lake build &&
+python3 test.py`. `Check.lean` never imports the implementation.
 
 ## Workflow: stages and gates
 Never skip a gate. Stages 0 and 2 end with **the user's explicit approval**. Ask, and wait.
