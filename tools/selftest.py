@@ -49,6 +49,18 @@ OPERATORS = [
 ]
 
 
+CHAR = re.compile(r"""'(?:[^\\'\n]|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[^\n]))'""")
+
+
+def read(path):
+    """A source as it is: with its own line ends."""
+    with open(path, encoding="utf-8", newline="") as f: return f.read()
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8", newline="") as f: f.write(text)
+
+
 def code_mask(src):
     """For each character, True if it is code: not in a comment and not on an import/open line."""
     mask = [True] * len(src)
@@ -60,6 +72,8 @@ def code_mask(src):
             if c == '"': in_str = False
             i += 1; continue
         if c == '"': in_str = True; i += 1; continue
+        char = CHAR.match(src, i)  # '"' opens no string (and the ' of a name such as x' no character)
+        if char and not (i and (src[i - 1].isalnum() or src[i - 1] in "_'")): i = char.end(); continue
         if src.startswith("--", i):
             j = src.find("\n", i); j = n if j < 0 else j
             for k in range(i, j): mask[k] = False
@@ -86,7 +100,7 @@ def code_mask(src):
 
 def sites(path):
     """Every (file, start, end, operator, original, replacement, line) mutation site in a file."""
-    src = open(path).read()
+    src = read(path)
     mask = code_mask(src)
     out = []
     for name, rx, rep in OPERATORS:
@@ -216,7 +230,7 @@ def main():
     gen = os.path.join(impl, a.gen)
     for f in files + [gen]:
         if not os.path.isfile(f): print(f"selftest: {f} not found"); sys.exit(2)
-    originals = {f: open(f).read() for f in files}
+    originals = {f: read(f) for f in files}
     stale = [f for f in files if os.path.exists(f + ".mil-orig")]
     if stale:
         print(f"selftest: an earlier run was interrupted; restore from {stale[0]}.mil-orig first"); sys.exit(2)
@@ -224,7 +238,7 @@ def main():
 
     def restore(*_):
         for f, s in originals.items():
-            open(f, "w").write(s)
+            write(f, s)
             if os.path.exists(f + ".mil-orig"): os.remove(f + ".mil-orig")
     signal.signal(signal.SIGTERM, lambda *_: (restore(), sys.exit(1)))
 
@@ -263,7 +277,7 @@ def main():
         built_n, killed, survived, unbuilt, by_tests = 0, 0, [], 0, []
         for (f, st, en, op, old, new, line) in chosen:
             src = originals[f]
-            open(f, "w").write(src[:st] + new + src[en:])
+            write(f, src[:st] + new + src[en:])
             try:
                 b, _ = lake_build(impl, cli_target)
                 if not b: unbuilt += 1; continue
@@ -279,7 +293,7 @@ def main():
                     killed += 1
                     if only_tests: by_tests.append(f"{rel}:{line}")
             finally:
-                open(f, "w").write(src)
+                write(f, src)
         score = killed / built_n if built_n else 0.0
         report["mutants"] = {"sites_sampled": len(chosen), "built": built_n, "did_not_build": unbuilt,
                              "killed": killed, "score": round(score, 3), "survived": survived,

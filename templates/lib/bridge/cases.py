@@ -16,10 +16,9 @@ WRONG = [
     ("size", {"s": [1, 5]}, 3),
 ]
 
-# (function, arguments) the bridge must refuse: missing or badly typed fields, inputs the
-# precondition does not allow
+# (function, arguments) the bridge must refuse: inputs the precondition does not allow, numbers of the wrong
+# kind. (`test.py` itself leaves out and mistypes every field of every example.)
 REFUSED = [
-    ("insertSorted", {"x": 3}),
     ("insertSorted", {"x": -3, "s": [1, 5]}),
     ("member", {"x": 3, "s": [5, 1]}),
     ("remove", {"x": 3, "s": [1, 5]}),

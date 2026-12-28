@@ -46,7 +46,10 @@ and sign-off** (`mil review`, the user's approval, `mil freeze`), as for any spe
 
 ### Unreleased (after 0.7.1)
 These close bypasses, so they apply to every app, whatever its version. No locked file changes: no new
-sign-off. An honest app may still need a change in `impl/`:
+sign-off, with one exception (the first point). An honest app may still need a change in `impl/`:
+- **The lock must cover the whole spec.** `mil` refuses a spec built from a file that `lock_files` leaves out, from
+  a module outside `<App>.Spec`, or from a package required by path. Adding the file changes `mil.json`: such an
+  app needs a new review and sign-off. The other rules here need none.
 - **The implementation's lakefile only declares** (`package`, `lean_lib`, `lean_exe` with literal
   fields; no `srcDir`). C code or build logic moves to a dependency of the spec package.
 - **No code-swapping features in `impl/`**: `@[csimp]`, `@[implemented_by]` and `@[export]` nowhere;
@@ -63,7 +66,14 @@ sign-off. An honest app may still need a change in `impl/`:
   directory. `serve` must answer and flush each line before it reads the next, and an answered command must be on disk.
 - **The self-test changes every file the shell is built from**, not only `Shell.lean` and `Text.lean` (the
   modules the audit verifies excepted). An app with more shell files may have new survivors to explain in `TRUST.md`.
-- **`mil audit` starts from a clean build**: it removes `impl/.lake/build`, other programs built there included.
+- **`mil audit` starts from a clean build**: it removes the app's `.lake` and `impl/.lake`, other programs built
+  there included, and fetches the dependencies again at the locked commits. The framework comes from `mil`'s own
+  checkout when that has the commit; anything else needs the network.
+- **The shell may not use unproven code from a verified module** (such as `Core.lean`). Move it to a shell file.
+- **`impl/lean-toolchain` must name the same Lean as the spec's.**
+- **The bridge protocol**: a reply repeats the request's `id`, and unknown fields are refused. `Main.lean` calls
+  functions by the spec's names. An app made from the earlier template copies the new `bridge/` files.
+- `mil init` accepts only letters and digits in an app's name.
 - **The verdict names programs nobody checked** (`PROGRAM NOT CHECKED: …`): any executable of a pure app or library,
   and any besides the shell and the oracle.
 - Builds, the proof check, the audit and the self-test run the implementation's code in a sandbox (`bwrap`).

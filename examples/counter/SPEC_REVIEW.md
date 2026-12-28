@@ -11,7 +11,7 @@ IMPLEMENTATION HOLE. Turn a command into one LeanKV command, reading the index.
 *Status:* **Implementation hole**: filled by the implementer; nothing else may change
 
 ```lean
-Counter.Spec.Impl.pick : LeanKV.Spec.Tree → Counter.Spec.CCmd ByteArray → LeanKV.Spec.Cmd ByteArray
+def Impl.pick : Tree → CCmd ByteArray → Cmd ByteArray := sorry
 ```
 
 ### `Counter.Spec.impl_pick_ok`
@@ -35,7 +35,12 @@ Counter.Spec.impl_pick_ok (t : LeanKV.Spec.Tree) (c : Counter.Spec.CCmd ByteArra
 A command, generic in the byte-string type (spec: lists; implementation: arrays).
 
 ```lean
-Counter.Spec.CCmd (β : Type) : Type
+inductive CCmd (β : Type) where
+  /-- English: Add one to counter `n` and answer its new value. -/
+  | incr (n : β)
+  /-- English: Answer the value of counter `n`. -/
+  | get (n : β)
+  deriving Repr, DecidableEq
 ```
 
 ### `Counter.Spec.CCmd.incr`
@@ -43,7 +48,7 @@ Counter.Spec.CCmd (β : Type) : Type
 Add one to counter `n` and answer its new value.
 
 ```lean
-Counter.Spec.CCmd.incr {β : Type} (n : β) : Counter.Spec.CCmd β
+  | incr (n : β)
 ```
 
 ### `Counter.Spec.CCmd.get`
@@ -51,7 +56,7 @@ Counter.Spec.CCmd.incr {β : Type} (n : β) : Counter.Spec.CCmd β
 Answer the value of counter `n`.
 
 ```lean
-Counter.Spec.CCmd.get {β : Type} (n : β) : Counter.Spec.CCmd β
+  | get (n : β)
 ```
 
 ### `Counter.Spec.CCmd.map`
@@ -59,7 +64,9 @@ Counter.Spec.CCmd.get {β : Type} (n : β) : Counter.Spec.CCmd β
 Change the byte-string representation inside a command.
 
 ```lean
-Counter.Spec.CCmd.map {β γ : Type} (f : β → γ) : Counter.Spec.CCmd β → Counter.Spec.CCmd γ
+def CCmd.map {β γ : Type} (f : β → γ) : CCmd β → CCmd γ
+  | .incr n => .incr (f n)
+  | .get n => .get (f n)
 ```
 
 ### `Counter.Spec.CResp`
@@ -67,7 +74,12 @@ Counter.Spec.CCmd.map {β γ : Type} (f : β → γ) : Counter.Spec.CCmd β → 
 An answer: a counter value, or an error (bad name, or the counter is at its maximum).
 
 ```lean
-Counter.Spec.CResp : Type
+inductive CResp where
+  /-- English: The counter's value. -/
+  | value (v : Nat)
+  /-- English: The command was refused. -/
+  | error
+  deriving Repr, DecidableEq
 ```
 
 ### `Counter.Spec.CResp.value`
@@ -75,7 +87,7 @@ Counter.Spec.CResp : Type
 The counter's value.
 
 ```lean
-Counter.Spec.CResp.value (v : Nat) : Counter.Spec.CResp
+  | value (v : Nat)
 ```
 
 ### `Counter.Spec.CResp.error`
@@ -83,7 +95,7 @@ Counter.Spec.CResp.value (v : Nat) : Counter.Spec.CResp
 The command was refused.
 
 ```lean
-Counter.Spec.CResp.error : Counter.Spec.CResp
+  | error
 ```
 
 ### `Counter.Spec.validName`
@@ -91,7 +103,7 @@ Counter.Spec.CResp.error : Counter.Spec.CResp
 A counter name is valid when it is 1 to 64 bytes long.
 
 ```lean
-Counter.Spec.validName (n : LeanKV.Spec.Bytes) : Bool
+def validName (n : Bytes) : Bool := 1 ≤ n.length && n.length ≤ 64
 ```
 
 ### `Counter.Spec.maxCount`
@@ -99,7 +111,7 @@ Counter.Spec.validName (n : LeanKV.Spec.Bytes) : Bool
 The largest counter value, 2⁶⁴ − 1. An increment past it is refused.
 
 ```lean
-Counter.Spec.maxCount : Nat
+def maxCount : Nat := 2 ^ 64 - 1
 ```
 
 ### `Counter.Spec.CState`
@@ -107,7 +119,7 @@ Counter.Spec.maxCount : Nat
 The reference state: the value of every counter (0 for counters never incremented).
 
 ```lean
-Counter.Spec.CState : Type
+abbrev CState := Bytes → Nat
 ```
 
 ### `Counter.Spec.CState.set`
@@ -115,7 +127,7 @@ Counter.Spec.CState : Type
 Set counter `n` to `v`, leaving every other counter unchanged.
 
 ```lean
-Counter.Spec.CState.set (s : Counter.Spec.CState) (n : LeanKV.Spec.Bytes) (v : Nat) : Counter.Spec.CState
+def CState.set (s : CState) (n : Bytes) (v : Nat) : CState := fun m => if m = n then v else s m
 ```
 
 ### `Counter.Spec.cstep`
@@ -123,8 +135,9 @@ Counter.Spec.CState.set (s : Counter.Spec.CState) (n : LeanKV.Spec.Bytes) (v : N
 The reference meaning of one command: the new state and the answer.
 
 ```lean
-Counter.Spec.cstep (s : Counter.Spec.CState) :
-  Counter.Spec.CCmd LeanKV.Spec.Bytes → Counter.Spec.CState × Counter.Spec.CResp
+def cstep (s : CState) : CCmd Bytes → CState × CResp
+  | .incr n => if validName n && s n < maxCount then (s.set n (s n + 1), .value (s n + 1)) else (s, .error)
+  | .get n => if validName n then (s, .value (s n)) else (s, .error)
 ```
 
 ### `Counter.Spec.u64le`
@@ -132,7 +145,10 @@ Counter.Spec.cstep (s : Counter.Spec.CState) :
 A count stored as 8 bytes, least significant first.
 
 ```lean
-Counter.Spec.u64le (v : Nat) : LeanKV.Spec.Bytes
+def u64le (v : Nat) : Bytes :=
+  [(v % 256).toUInt8, (v / 256 % 256).toUInt8, (v / 256 ^ 2 % 256).toUInt8,
+   (v / 256 ^ 3 % 256).toUInt8, (v / 256 ^ 4 % 256).toUInt8, (v / 256 ^ 5 % 256).toUInt8,
+   (v / 256 ^ 6 % 256).toUInt8, (v / 256 ^ 7 % 256).toUInt8]
 ```
 
 ### `Counter.Spec.decodeU64`
@@ -140,7 +156,9 @@ Counter.Spec.u64le (v : Nat) : LeanKV.Spec.Bytes
 Read a stored count (least significant byte first).
 
 ```lean
-Counter.Spec.decodeU64 : LeanKV.Spec.Bytes → Nat
+def decodeU64 : Bytes → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * decodeU64 bs
 ```
 
 ### `Counter.Spec.dec`
@@ -148,7 +166,10 @@ Counter.Spec.decodeU64 : LeanKV.Spec.Bytes → Nat
 The counters a LeanKV store stands for: each key's stored count, 0 if absent.
 
 ```lean
-Counter.Spec.dec (st : LeanKV.Spec.Store) : Counter.Spec.CState
+def dec (st : Store) : CState := fun n =>
+  match st.lookup n with
+  | some v => decodeU64 v
+  | none => 0
 ```
 
 ### `Counter.Spec.pickRef`
@@ -158,7 +179,9 @@ valid increment below the maximum is a `put` of the new count; everything else i
 changes nothing.
 
 ```lean
-Counter.Spec.pickRef (st : LeanKV.Spec.Store) : Counter.Spec.CCmd LeanKV.Spec.Bytes → LeanKV.Spec.Cmd LeanKV.Spec.Bytes
+def pickRef (st : Store) : CCmd Bytes → Cmd Bytes
+  | .incr n => if validName n && dec st n < maxCount then .put n (u64le (dec st n + 1)) else .get n
+  | .get n => .get n
 ```
 
 ### `Counter.Spec.decodeU64_u64le`
@@ -191,8 +214,9 @@ Counter.Spec.pickRef_refines {st : LeanKV.Spec.Store} (hw : st.WellFormed) (c : 
 Run commands from a state with the reference model: the final state and every answer.
 
 ```lean
-Counter.Spec.crun (s : Counter.Spec.CState) :
-  List (Counter.Spec.CCmd LeanKV.Spec.Bytes) → Counter.Spec.CState × List Counter.Spec.CResp
+def crun (s : CState) : List (CCmd Bytes) → CState × List CResp
+  | [] => (s, [])
+  | c :: cs => let (s', r) := cstep s c; let (s'', rs) := crun s' cs; (s'', r :: rs)
 ```
 
 ### `Counter.Spec.CState.empty`
@@ -200,7 +224,7 @@ Counter.Spec.crun (s : Counter.Spec.CState) :
 The empty state: every counter is 0.
 
 ```lean
-Counter.Spec.CState.empty : Counter.Spec.CState
+def CState.empty : CState := fun _ => 0
 ```
 
 ### `Counter.Spec.get_unchanged_model`
@@ -254,7 +278,7 @@ Counter.Spec.reachable_bounded (cs : List (Counter.Spec.CCmd LeanKV.Spec.Bytes))
 The bytes of a text (ASCII names in the examples).
 
 ```lean
-Counter.Spec.nm (s : String) : LeanKV.Spec.Bytes
+def nm (s : String) : Bytes := s.toUTF8.toList
 ```
 
 ---
@@ -278,6 +302,259 @@ Theorems proven: 6. Obligations for the implementation: 1. Holes: 1.
 #guard dec (step [] (pickRef [] (.incr (nm "a")))).1 (nm "a") == 1
 ```
 
-## Spec critic
+## Spec critic (wrong implementations and models the spec must reject)
 
-No `SpecCritic/` directory: the spec critic's checks are missing.
+### `Critic.lean`
+
+```lean
+-- the honest translation agrees (the check itself is not vacuous)
+#guard agrees pickRef [] (.incr (nm "a"))
+#guard agrees pickRef [] (.incr (List.replicate 65 0x61))
+-- each planted bug is caught
+#guard !agrees pickTwice [] (.incr (nm "a"))
+#guard !agrees pickNoLimit [] (.incr (List.replicate 65 0x61))
+#guard (cstepNoMax (fun _ => maxCount) (.incr (nm "a"))).2 != (cstep (fun _ => maxCount) (.incr (nm "a"))).2
+#guard (cstepOldValue CState.empty (.incr (nm "a"))).2 != (cstep CState.empty (.incr (nm "a"))).2
+```
+
+## The frozen files in full
+
+What the sign-off covers, word for word. Anything the lists above leave out (private definitions, instances, notation) is here.
+
+### `Counter/Spec.lean` (all of it)
+
+`````lean
+import Counter.Spec.Model
+import Counter.Spec.Properties
+import Counter.Spec.Contract
+import MakeItLean.Gates
+
+/-! Counter spec gates (MakeItLean). -/
+#assert_english_docs Counter.Spec
+#assert_holes_only_in_theorems Counter.Spec
+#assert_spec_axioms Counter.Spec
+`````
+
+### `Counter/Spec/Model.lean` (all of it)
+
+`````lean
+import LeanKVSol.Base.Properties
+
+/-!
+# Counter spec: reference model and storage layout
+
+Named counters. `incr n` adds one and answers the new value; `get n` answers the value (0 if the
+counter was never incremented). Counters live in the LeanKV store: key = the name, value = the
+count as 8 bytes, least significant first.
+-/
+
+namespace Counter.Spec
+open LeanKV.Spec
+
+/-- English: A command, generic in the byte-string type (spec: lists; implementation: arrays). -/
+inductive CCmd (β : Type) where
+  /-- English: Add one to counter `n` and answer its new value. -/
+  | incr (n : β)
+  /-- English: Answer the value of counter `n`. -/
+  | get (n : β)
+  deriving Repr, DecidableEq
+
+/-- English: Change the byte-string representation inside a command. -/
+def CCmd.map {β γ : Type} (f : β → γ) : CCmd β → CCmd γ
+  | .incr n => .incr (f n)
+  | .get n => .get (f n)
+
+/-- English: An answer: a counter value, or an error (bad name, or the counter is at its maximum). -/
+inductive CResp where
+  /-- English: The counter's value. -/
+  | value (v : Nat)
+  /-- English: The command was refused. -/
+  | error
+  deriving Repr, DecidableEq
+
+/-- English: A counter name is valid when it is 1 to 64 bytes long. -/
+def validName (n : Bytes) : Bool := 1 ≤ n.length && n.length ≤ 64
+
+/-- English: The largest counter value, 2⁶⁴ − 1. An increment past it is refused. -/
+def maxCount : Nat := 2 ^ 64 - 1
+
+/-- English: The reference state: the value of every counter (0 for counters never incremented). -/
+abbrev CState := Bytes → Nat
+
+/-- English: Set counter `n` to `v`, leaving every other counter unchanged. -/
+def CState.set (s : CState) (n : Bytes) (v : Nat) : CState := fun m => if m = n then v else s m
+
+/-- English: The reference meaning of one command: the new state and the answer. -/
+def cstep (s : CState) : CCmd Bytes → CState × CResp
+  | .incr n => if validName n && s n < maxCount then (s.set n (s n + 1), .value (s n + 1)) else (s, .error)
+  | .get n => if validName n then (s, .value (s n)) else (s, .error)
+
+/-! ## Storage layout in LeanKV -/
+
+/-- English: A count stored as 8 bytes, least significant first. -/
+def u64le (v : Nat) : Bytes :=
+  [(v % 256).toUInt8, (v / 256 % 256).toUInt8, (v / 256 ^ 2 % 256).toUInt8,
+   (v / 256 ^ 3 % 256).toUInt8, (v / 256 ^ 4 % 256).toUInt8, (v / 256 ^ 5 % 256).toUInt8,
+   (v / 256 ^ 6 % 256).toUInt8, (v / 256 ^ 7 % 256).toUInt8]
+
+/-- English: Read a stored count (least significant byte first). -/
+def decodeU64 : Bytes → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * decodeU64 bs
+
+/-- English: The counters a LeanKV store stands for: each key's stored count, 0 if absent. -/
+def dec (st : Store) : CState := fun n =>
+  match st.lookup n with
+  | some v => decodeU64 v
+  | none => 0
+
+/-- English: The reference translation of a command into one LeanKV command on store `st`: a
+valid increment below the maximum is a `put` of the new count; everything else is a read, which
+changes nothing. -/
+def pickRef (st : Store) : CCmd Bytes → Cmd Bytes
+  | .incr n => if validName n && dec st n < maxCount then .put n (u64le (dec st n + 1)) else .get n
+  | .get n => .get n
+
+/-! ## Spec validation (Stage 2): the layout and translation mean what the model says -/
+
+/-- English: Reading back a stored count gives the count, for every count up to 2⁶⁴ − 1. -/
+theorem decodeU64_u64le {v : Nat} (h : v < 2 ^ 64) : decodeU64 (u64le v) = v := by
+  simp only [u64le, decodeU64, UInt8.toNat_ofNat', Nat.toUInt8]
+  simp
+  omega
+
+/-- English: Refinement. On any well-formed store, running the translated command changes the
+counters exactly as the reference model does. -/
+theorem pickRef_refines {st : Store} (hw : st.WellFormed) (c : CCmd Bytes) :
+    dec (step st (pickRef st c)).1 = (cstep (dec st) c).1 := by
+  cases c with
+  | get n => simp only [pickRef, cstep, get_unchanged]; split <;> rfl
+  | incr n =>
+    simp only [pickRef, cstep]
+    by_cases hv : (validName n && dec st n < maxCount) = true
+    · simp only [hv, ↓reduceIte]
+      have hv' : validName n = true ∧ dec st n < maxCount := by simpa using hv
+      have hk : validKey n = true := by
+        have := hv'.1
+        simp only [validName, Bool.and_eq_true, decide_eq_true_eq] at this
+        simp only [validKey, Bool.and_eq_true, decide_eq_true_eq]
+        simp only [maxKeyLen]; omega
+      have hval : validValue (u64le (dec st n + 1)) = true := by
+        simp only [validValue, decide_eq_true_eq]; simp [u64le, maxValueLen]
+      have hlt : dec st n + 1 < 2 ^ 64 := by
+        have := hv'.2; simp only [maxCount] at this; omega
+      rw [step_put, if_pos (by simp [hk, hval])]
+      funext m
+      simp only [CState.set, dec]
+      by_cases hm : m = n
+      · subst hm; rw [lookup_insert_self]; simp only [↓reduceIte]; exact decodeU64_u64le hlt
+      · rw [lookup_insert_ne st _ hm]; simp [hm]
+    · simp only [hv, Bool.false_eq_true, ↓reduceIte, get_unchanged]
+
+end Counter.Spec
+`````
+
+### `Counter/Spec/Properties.lean` (all of it)
+
+`````lean
+import Counter.Spec.Model
+
+/-!
+# Counter spec: requirement-level properties and examples
+
+The reference model's behaviour, stated as theorems a reviewer can check against REQUIREMENTS.md,
+plus the requirements' worked examples as executable checks (`#guard`). Proven at Stage 2.
+-/
+
+namespace Counter.Spec
+open LeanKV.Spec
+
+/-- English: Run commands from a state with the reference model: the final state and every answer. -/
+def crun (s : CState) : List (CCmd Bytes) → CState × List CResp
+  | [] => (s, [])
+  | c :: cs => let (s', r) := cstep s c; let (s'', rs) := crun s' cs; (s'', r :: rs)
+
+/-- English: The empty state: every counter is 0. -/
+def CState.empty : CState := fun _ => 0
+
+/-- English: Reading a counter changes nothing. -/
+theorem get_unchanged_model (s : CState) (n : Bytes) : (cstep s (.get n)).1 = s := by
+  simp only [cstep]; split <;> rfl
+
+/-- English: An increment of a valid counter below the maximum answers the old value plus one. -/
+theorem incr_answers (s : CState) (n : Bytes) (hv : validName n = true) (hm : s n < maxCount) :
+    (cstep s (.incr n)).2 = .value (s n + 1) := by
+  simp [cstep, hv, hm]
+
+/-- English: A step keeps every counter at most the maximum. -/
+theorem cstep_bounded {s : CState} (hs : ∀ m, s m ≤ maxCount) (c : CCmd Bytes) :
+    ∀ m, (cstep s c).1 m ≤ maxCount := by
+  intro m
+  cases c with
+  | get n => simp only [cstep]; split <;> exact hs m
+  | incr n =>
+    simp only [cstep]
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      simp only [CState.set]; split
+      · subst_vars; omega
+      · exact hs m
+    · exact hs m
+
+/-- English: Every counter reachable from the empty state is at most the maximum. -/
+theorem reachable_bounded (cs : List (CCmd Bytes)) (m : Bytes) : (crun CState.empty cs).1 m ≤ maxCount := by
+  suffices h : ∀ (cs : List (CCmd Bytes)) (s : CState), (∀ m, s m ≤ maxCount) → ∀ m, (crun s cs).1 m ≤ maxCount from
+    h cs _ (fun _ => by simp [CState.empty]) m
+  intro cs
+  induction cs with
+  | nil => intro s hs m; exact hs m
+  | cons c cs ih => intro s hs m; exact ih _ (cstep_bounded hs c) m
+
+/-! ## Worked examples (REQUIREMENTS.md), checked at build time -/
+
+/-- English: The bytes of a text (ASCII names in the examples). -/
+def nm (s : String) : Bytes := s.toUTF8.toList
+
+-- incr, incr, get on one counter; another counter is untouched.
+#guard (crun CState.empty [.incr (nm "a"), .incr (nm "a"), .get (nm "a"), .get (nm "b")]).2 ==
+  [.value 1, .value 2, .value 2, .value 0]
+-- Names of 0 and 65 bytes are refused; 64 bytes is fine.
+#guard (cstep CState.empty (.incr [])).2 == .error
+#guard (cstep CState.empty (.incr (List.replicate 65 0x61))).2 == .error
+#guard (cstep CState.empty (.incr (List.replicate 64 0x61))).2 == .value 1
+-- At the maximum, an increment is refused and changes nothing.
+#guard (cstep (fun _ => maxCount) (.incr (nm "a"))).2 == .error
+-- The stored layout: a counter written through LeanKV reads back as the model's value.
+#guard dec (step [] (pickRef [] (.incr (nm "a")))).1 (nm "a") == 1
+
+end Counter.Spec
+`````
+
+### `Counter/Spec/Contract.lean` (all of it)
+
+`````lean
+import Counter.Spec.Model
+import LeanKVSol.Base.Contract
+
+/-!
+# Counter spec: the implementation contract
+
+One hole, `Impl.pick`: how the implementation turns a command into one LeanKV command, reading
+the in-memory index. Its obligation: on every well-formed index it agrees with `pickRef`.
+Durability and crash consistency then come from LeanKV's substrate theorem.
+-/
+
+namespace Counter.Spec
+open LeanKV.Spec
+
+/-- English: IMPLEMENTATION HOLE. Turn a command into one LeanKV command, reading the index. -/
+def Impl.pick : Tree → CCmd ByteArray → Cmd ByteArray := sorry
+
+/-- English: The obligation: on every well-formed index, the implementation's translation is the
+reference translation `pickRef` (read as spec bytes). -/
+theorem impl_pick_ok (t : Tree) (c : CCmd ByteArray) (hw : Store.WellFormed t.toList) :
+    (Impl.pick t c).map toBytes = pickRef t.toList (c.map toBytes) := sorry
+
+end Counter.Spec
+`````

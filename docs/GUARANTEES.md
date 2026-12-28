@@ -18,8 +18,10 @@ frozen.
 ## What the audit checks, and what each check prevents
 | Check | Prevents |
 |---|---|
-| `spec.lock`: every frozen file, the spec's resolved dependencies and `mil.json` match the lock's hashes; the lock covers exactly the declared files | changing a frozen file without changing the lock |
+| `spec.lock`: every frozen file, the spec's resolved dependencies and `mil.json` match the lock's hashes; the lock covers exactly the declared files, and they are the whole spec: every file `spec_module` is built from | changing a frozen file without changing the lock; keeping part of the rule in a file the lock leaves out |
 | Lock id (`--lock <id>`): `spec.lock` itself is the one signed off (its sha256 is the id `mil freeze` printed, which you keep outside the app directory) | changing the spec after approval and re-hashing the lock (found by the W2 red team) |
+| Clean build: the audit deletes the app's `.lake` and `impl/.lake` first. The spec is compiled again from the signed-off sources, and its dependencies are fetched again at the commits in the lock | a compiled spec, or a copy of the framework, that differs from its source |
+| Same Lean: `impl/lean-toolchain` names the version the locked spec names | judging the proofs with another, possibly altered, Lean |
 | Spec gates: every declaration has an `English:` doc; holes appear only in theorem statements; every spec theorem except the obligations is proven on the three standard axioms | an unreviewable spec; a spec that cannot be implemented; an unproven spec lemma |
 | Spec critic: at least one planted wrong implementation or model, rejected | a spec nobody tried to break |
 | Contract: the spec's holes and obligations are exactly those `mil.json` lists | a theorem that names the implementation but escapes the checker |
@@ -37,6 +39,8 @@ frozen.
 | Unproven-theorem gate: every theorem the shell and the oracle are compiled with (outside Lean's core library), and every definition of the implementation, rests on the three standard axioms; a spec's open obligations may not be used | an unproven `@[csimp]` lemma, `local` ones included, that swaps the compiled code of the spec's `cstep` or the verified `pick` |
 | Trust rules: every cited name exists; Proven rows are anchored; "Tested against the model" cites `selftest` | a trust manifest that claims proofs nobody has |
 | Shell wiring (apps with a shell): the CLI's entry point mentions the verified functions, directly or through its helpers | forgetting to call the verified core. Whether every answer comes from it is for the self-test to show |
+| Shell-helper gate (apps with a shell): in the modules counted as verified, the shell runs only code that the filled holes are made of | shell code kept in a verified file, where no theorem covers it and the self-test does not look |
+| The verdict says which function was proven to be which function of the spec (`proven: … is …`) | taking a proof about one function for a proof about another with a similar name |
 | The verdict names every program in `impl/` that nothing above looked at: `PROGRAM NOT CHECKED: demo` | taking a pass for a statement about that program |
 
 Every check has a negative test: `tests/cheats/` holds each known way to get a false AUDIT PASSED,
@@ -56,7 +60,7 @@ itself (it orchestrates the checks; the kernel and the comparator decide them).
   a CI setting, a signed git tag): not a file the agent can write.
 - **Code an app runs while it compiles can still mislead about the app's own binary.** `mil` compiles
   the implementation in a sandbox, so such code cannot reach your files, the network, the spec, a
-  dependency or `mil`. It can write to `impl/.lake`, where the compiled modules and the binary are. (`mil audit` removes `impl/.lake/build` first, so nothing left there from before is reused.)
+  dependency or `mil`. It can write to `impl/.lake`, where the compiled modules and the binary are. (`mil audit` empties it first, so nothing left there from before is reused.)
   The kernel checks what those modules declare, and the compiled-code check reads the entries and
   helpers this project knows to change code, in the Lean version it is pinned to. Neither compares the machine code, or the compiler's
   intermediate code stored in the modules, with the definitions. The self-test runs the binary against the model.
@@ -69,6 +73,13 @@ itself (it orchestrates the checks; the kernel and the comparator decide them).
   the proofs hold for the function, and nothing shows that the program calls it.
 - **A mutant that survives is a question, not a verdict.** `mil` requires each one to be named in `TRUST.md`,
   but cannot judge the reason given. Read those reasons: a wrong answer the tests never trigger shows up there.
+- **A program can behave differently when it notices a test.** The self-test runs the shell in a sandbox on a
+  temporary folder, so a shell written to deceive could tell. The code that does it is then in a shell file, where
+  its mutants usually survive: read the reasons `TRUST.md` gives for survivors, and the shell itself.
+- **The shell-helper gate asks whether proven code uses a function, not how.** A hole's filling that calls a
+  helper to no effect makes it count as used.
+- **Apps inside the framework checkout use the checkout as it is**, compiled files included. Whoever can write
+  the checkout can change `mil`. For a release, keep the app in its own repository.
 - **Only what `mil` runs is sandboxed.** `lake build` typed in `impl/`, an editor with the Lean
   extension open on it, and the app's own `test.sh` all run its compile-time code with your
   permissions. For code you have not read, use `mil build <app>/mil.json`.

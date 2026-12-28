@@ -24,6 +24,11 @@ python3 -I tools/difftest.py --sandbox --restarts 2 --runs 3 --length 40 --gen "
   && grep -q '2 restarts per run, system and oracle agree' "$W/log" || { echo "FAILED: the store across restarts"; tail "$W/log"; exit 1; }
 echo "works: its store survives a normal stop and SIGKILL"
 
+for n in my-rule 2Tax Tax/Split "Tax Split" Lean Täx; do
+  if "$MIL" init --pure "$n" bench/zworkflows/badname >"$W/log" 2>&1 || [ -e "$W/badname" ]; then echo "FAILED: mil init accepted the name $n, or left files behind"; exit 1; fi
+done
+echo "works: mil init refuses names that cannot be module names, and leaves nothing behind"
+
 "$MIL" init Zflowapp bench/zworkflows/app >/dev/null
 ok "mil build on a fresh app with a shell" "$MIL" build "$W/app/mil.json"
 
@@ -76,13 +81,17 @@ grep -q '1[0-9] recursive functions proven equal' "$W/log" || { echo "FAILED: th
 IR="$W/rich/impl/.lake/build/ir/Demo.c"
 grep -q 'demo runs' "$IR"; sed -i 's/demo runs/demo LIES/' "$IR"; rm -f "$W"/rich/impl/.lake/build/ir/Demo.c.o* "$W"/rich/impl/.lake/build/bin/demo*
 "$MIL" build "$W/rich/mil.json" demo >"$W/log" 2>&1
+mkdir -p "$W/other/build"; echo mine > "$W/other/build/file"; ln -s "$W/other" "$W/rich/impl/.lake/build/link"; ln -s "$W/other" "$W/rich/.lake/link"
 [ "$("$W/rich/impl/.lake/build/bin/demo")" = "demo LIES" ] || echo "note: Lake no longer reuses edited C files; this test shows nothing"
 ok "an audit after build output was edited" "$MIL" audit --allow-unfrozen "$W/rich/mil.json"
 ok "building again after it" "$MIL" build "$W/rich/mil.json" demo
 [ "$("$W/rich/impl/.lake/build/bin/demo")" = "demo runs" ] || { echo "FAILED: edited build output survived the audit"; exit 1; }
 # ... and never deletes through a link: `impl/.lake` pointing at another project
-mkdir -p "$W/other/build"; echo mine > "$W/other/build/file"; mv "$W/rich/impl/.lake" "$W/rich-lake"; ln -s "$W/other" "$W/rich/impl/.lake"
-if "$MIL" audit --allow-unfrozen "$W/rich/mil.json" >"$W/log" 2>&1; then echo "FAILED: a linked impl/.lake was accepted"; exit 1; fi
+for l in "$W/rich/impl/.lake" "$W/rich/.lake"; do
+  mv "$l" "$W/lake"; ln -s "$W/other" "$l"
+  if "$MIL" audit --allow-unfrozen "$W/rich/mil.json" >"$W/log" 2>&1; then echo "FAILED: a linked $l was accepted"; exit 1; fi
+  rm "$l"; mv "$W/lake" "$l"
+done
 [ "$(cat "$W/other/build/file")" = mine ] || { echo "FAILED: the audit deleted another folder's build"; exit 1; }
 echo "works: an audit deletes nothing through a link"
 echo "workflows: all work"

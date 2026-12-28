@@ -74,7 +74,8 @@ and theorem carries an English sentence next to it. Check:
 - **Coverage:** each requirement in `REQUIREMENTS.md` has a definition, a theorem or a `#guard` example
   that states it. A requirement with nothing in the spec is not guaranteed.
 - **The English matches the Lean** for the definitions that matter most (the commands, the errors,
-  the limits). Ask the agent to explain any line you are unsure of.
+  the limits). The review shows each definition in full, with its numbers, and ends with the frozen files word
+  for word: what those say is what you sign, whatever the English says. Ask the agent to explain any line you are unsure of.
 - **The worked examples** appear as `#guard` lines with your exact numbers.
 - **The critic's planted bugs** (at the end of the review): each is a plausible mistake the spec
   rejects. If a mistake you can imagine is missing, ask for it to be added.
@@ -91,7 +92,8 @@ is how the audit tells your lock from a forged one.
 - `mil check mil.json` (about a minute): everything the audit checks except the lock, the paranoid
   checker and the shell self-test. The agent's development loop.
 - `mil audit --lock <id> mil.json` (a few minutes): the release check, against the lock id you kept.
-  Without `--lock` it still runs, and prints the id it passed against for you to compare.
+  Without `--lock` it still runs, and prints the id it passed against for you to compare. It deletes the app's
+  `.lake` folders and builds everything again, dependencies included, so do not keep edits there.
 - When it prints **AUDIT PASSED**, read `TRUST.md`: each requirement with its status (Proven, Tested
   against the model, Tested, Trusted) and the evidence. See [GUARANTEES.md](GUARANTEES.md).
 
@@ -111,6 +113,8 @@ is how the audit tells your lock from a forged one.
 |---|---|---|
 | `spec.lock MISMATCH` | a frozen file changed after sign-off | restore it from git; a real change needs a new sign-off |
 | `spec lock id … differs from the signed-off id` | `spec.lock` was rewritten after sign-off: a frozen file was changed and the lock re-hashed | restore the spec and `spec.lock` from the signed-off commit; a real change needs a new sign-off (and a new lock id) |
+| `spec lock: the spec is built from files that mil.json's `lock_files` leaves out` | part of the spec is in a file the sign-off would not cover | add the file to `lock_files`. In a frozen app that changes `mil.json`, so it needs a new sign-off: read the file first |
+| `spec lock: … outside …` / `… depends on … by path` | part of the spec is where the review does not show it, or in a package the lock cannot cover | move it into `<App>/Spec/`, or require the package by git at a commit |
 | `REJECTED: … sorryAx` / `statement do not match` | a proof is missing, or a theorem was changed | the agent finishes or fixes the proof; it must not change the frozen statement |
 | `REJECTED (no error lines: check the environment …)` | the checker's sandbox could not start | `mil doctor`; inside another agent's sandbox, run `mil` outside it |
 | `build script check: …` | `impl/lakefile.lean` holds something other than plain declarations, which could run code, or `srcDir`, which could give a module two sources | keep to `package`, `lean_lib` and `lean_exe` with literal `roots`, `globs`, `root`, `exeName`, `supportInterpreter`, `packagesDir`, `leanOptions`, `version`, `description` or `keywords`; put C code or build logic in a dependency of the spec package |
@@ -125,6 +129,7 @@ is how the audit tells your lock from a forged one.
 | `Contract gate FAILED` | the spec's holes or obligations differ from `mil.json` | fix the spec before the freeze |
 | `spec critic: … is missing` / `no #guard` | nobody tried to break the spec | the critic adds planted bugs in `<App>/SpecCritic/` |
 | `Trust rules FAILED: row …` | `TRUST.md` claims more than its evidence | cite the theorem that proves it, or lower the status |
+| `Shell-helper gate FAILED: the shell runs […]` | a function in a verified module (such as `Core.lean`) is used by the shell and by no proven code, so nothing checks it | move it to the shell: `Text.lean`, `Shell.lean` or a new file |
 | `selftest: FAILED (the shell disagrees with the model)` | the shell's answer differs from the spec's, on the shrunk sequence shown | fix the shell (`Text.lean`, `Shell.lean`). If the sequence says `restarted here`, an answered command was not on disk, or `serve` waits for more input before it answers |
 | `AUDIT PASSED … PROGRAM NOT CHECKED: …` | the proofs hold, but no step looked at that program (every program of a pure app or a library) | ship the program in `bridge/` instead and run its test ([INTEGRATION.md](INTEGRATION.md)); an app from before `bridge/` existed can copy it from a new `mil init` |
 | `selftest: FAILED (the differential test could not run)` | the generator or the sandbox failed, not the shell | read the error shown; `mil doctor` checks the sandbox |

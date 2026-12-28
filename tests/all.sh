@@ -40,6 +40,7 @@ check 'Build completed' bash -c "cd '$ROOT/lean' && lake build"
 
 step "1b. Guard hooks: frozen files and agent roles (main checkout and a worktree)"
 check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
+check 'tools_test:' python3 -I "$ROOT/tests/tools/tools_test.py"
 
 step "2. Build the mil CLI"
 check 'Build completed' bash -c "cd '$ROOT/cli' && lake build"
@@ -198,11 +199,12 @@ PY2
   check 'AUDIT' "$MIL" audit "$EXT/zextapp/mil.json"
   # in a repository of its own, with the workflow `mil init` wrote for it
   git init -q "$EXT/repo"; mkdir "$EXT/repo/rules"
+  export MIL_GIT_URL=https://framework.invalid/mil.git GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$ROOT.insteadOf" GIT_CONFIG_VALUE_0=https://framework.invalid/mil.git
   check 'created|wrote' bash -c "cd '$EXT/repo' && '$MIL' init --pure --agent codex Zextpure rules/zextpure"
   check 'ACCEPTED' "$MIL" judge "$EXT/repo/rules/zextpure/mil.json"
   "$MIL" freeze "$EXT/repo/rules/zextpure/mil.json" ci-external-check > "$EXT/frozen"; cat "$EXT/frozen"
   check 'mil-audit' tests/bridge/ci.py "$EXT/repo/rules/zextpure" "$(grep -oE '[0-9a-f]{64}' "$EXT/frozen" | head -1)"
-  unset MIL_GIT_URL MIL_GIT_REV
+  unset MIL_GIT_URL MIL_GIT_REV GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 fi
 
 printf '\nALL CHECKS PASSED\n'

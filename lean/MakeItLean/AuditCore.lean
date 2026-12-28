@@ -309,6 +309,36 @@ def checkShellCalls (env : Environment) (entry root : Name) (want : List Name) :
   if missing.isEmpty then return s!"Shell gate: OK ({entry} reaches {want})"
   throw #[s!"Shell gate: {entry} never reaches {missing} (the shell bypasses the verified code)"]
 
+/-- The shell-helper gate: in the verified modules (`pfxs`), `entry` runs only code that the filled holes
+(`holes`, as the solution defines them) are made of. Any other function there is proven by nothing the spec
+asks for, and the self-test leaves those files alone, because it takes them for proven. -/
+def checkShellHelpers (env : Environment) (entry : Name) (holes pfxs : List Name) (implMods : NameSet) :
+    Except (Array String) String := do
+  let inImpl (n : Name) : Bool := (moduleOf env n).any implMods.contains
+  let reach (roots : List Name) : NameSet := Id.run do
+    let mut seen : NameSet := {}
+    let mut todo := roots
+    while !todo.isEmpty do
+      let n := todo.head!
+      todo := todo.tail!
+      if seen.contains n || !(inImpl n || roots.contains n) then continue
+      seen := seen.insert n
+      if let some (.defnInfo d) := env.find? n then todo := d.value.getUsedConstants.toList ++ todo
+      if let some (.opaqueInfo d) := env.find? n then todo := d.value.getUsedConstants.toList ++ todo
+    return seen
+  let proven := reach holes
+  let isType (t : Expr) : Bool := Id.run do
+    let mut t := t
+    while t.isForall do t := t.bindingBody!
+    return t.isSort
+  let bad := (reach [entry]).toList.filter fun n =>
+    !proven.contains n && (moduleOf env n).any (fun m => pfxs.any (·.isPrefixOf m)) && !isCompilerMade env n &&
+      match env.find? n with
+      | some (.defnInfo d) => !isType d.type
+      | _ => false
+  if bad.isEmpty then return "Shell-helper gate: OK (in the verified modules, the shell runs only code the filled holes use)"
+  throw #[s!"Shell-helper gate FAILED: the shell runs {bad}, from the verified modules, but no filled hole uses it: nothing proves it, and the self-test does not test those files. Move it to the shell (Text.lean, Shell.lean or a file of its own)"]
+
 /-- The unproven-theorem gate: every theorem outside the core library, and in the implementation every
 definition too (a `def` can hold a proof, and `local csimp` lemmas are recorded nowhere), rests on the three
 standard axioms, and no other axiom is declared. A theorem whose statement names an implementation hole (a
@@ -436,6 +466,7 @@ def cleanMain (args : List String) : IO UInt32 := do
   if let some t := opt "trust" then out := out ++ [← checkTrustCites env (← str t "path") (← str t "dir")]
   if let some c := opt "calls" then
     out := out ++ [checkShellCalls env (← str c "entry").toName (← str c "root").toName (← names c "want")]
+    out := out ++ [checkShellHelpers env (← str c "entry").toName (← names c "holes") (← names c "proven") implMods]
   if (opt "unproven").isSome then out := out ++ [← checkNoUnproven env (!implMods.contains ·)]
   if implMods.isEmpty then IO.eprintln "clean audit: none of the implementation's modules is loaded"; return 2
   let mut code := 0

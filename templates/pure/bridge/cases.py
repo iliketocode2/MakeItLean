@@ -13,12 +13,10 @@ WRONG = [
     ("maxOf", {"a": -2, "b": -7}, 0),
 ]
 
-# (function, arguments) the bridge must refuse: missing or badly typed fields, inputs the
-# precondition does not allow
+# (function, arguments) the bridge must refuse: inputs the precondition does not allow, numbers of the wrong
+# kind. (`test.py` itself leaves out and mistypes every field of every example.)
 REFUSED = [
-    ("maxOf", {"a": 3}),
     ("maxOf", {"a": 3, "b": "5"}),
-    ("maxOf", {"a": 3, "b": 5.5}),
     ("minOf", {"a": 3, "b": 5}),
 ]
 

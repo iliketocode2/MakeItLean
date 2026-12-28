@@ -14,18 +14,20 @@ name: mil audit (AppName)
 on:
   push:
   pull_request:
+  merge_group:
 
 permissions:
   contents: read
 
 env:
-  APP: APP_PATH
+  APP: "APP_PATH"  # from the top of the repository
   MIL_URL: MIL_FRAMEWORK_URL
   MIL_REV: MIL_FRAMEWORK_REV
   LOCK: ${{ vars.MIL_LOCK_AppName }}
 
 jobs:
   audit:
+    name: mil audit (AppName)  # the check to require: each app needs a name of its own
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -51,7 +53,8 @@ jobs:
 
       - name: Audit
         run: |
-          if [ -z "$LOCK" ]; then echo "Set the repository variable MIL_LOCK_AppName to the signed-off lock id"; exit 1; fi
+          if git ls-files | grep -E '(^|/)[.]lake/'; then echo "Build output (.lake/) is committed: nobody can review it"; exit 1; fi
+          if [ -z "$LOCK" ]; then echo "Set the repository variable MIL_LOCK_AppName to the signed-off lock id (GitHub gives no variables to pull requests from forks)"; exit 1; fi
           mil audit --lock "$LOCK" "$APP/mil.json"
 
       - name: Bridge
@@ -60,12 +63,14 @@ jobs:
           cd "$APP/bridge"
           lake build
           python3 test.py
-          sha256sum .lake/build/bin/*-bridge
+          cd .lake/build/bin
+          sha256sum *-bridge
+          tar -czf "$RUNNER_TEMP/AppName-bridge.tgz" *-bridge
 
-      # the program to deploy: exactly the one tested above
+      # the program to deploy: exactly the one tested above. In an archive, because a plain download loses
+      # the permission to run it. Deploy only from a run on your protected branch.
       - uses: actions/upload-artifact@v4
         with:
           name: AppName-bridge
-          path: ${{ env.APP }}/bridge/.lake/build/bin/*-bridge
+          path: ${{ runner.temp }}/AppName-bridge.tgz
           if-no-files-found: ignore
-          include-hidden-files: true

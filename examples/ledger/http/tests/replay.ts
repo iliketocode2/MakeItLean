@@ -104,10 +104,21 @@ async function main(): Promise<number> {
   fs.writeFileSync(log, '');
   fs.writeFileSync(wrapper, `#!/usr/bin/env bash\ntee -a '${log}' | '${LEDGER}' "$@"\n`, { mode: 0o755 });
   const s = await startServer(path.join(d, 'ledger'), { ledger: wrapper });
-  const sentCount = () => fs.readFileSync(log, 'utf8').split('\n').length - 1;
+  // `tee` passes a line on before it logs it, so an answer can arrive before the log has the line: wait for
+  // it. `seen` counts the lines expected so far, so one logged late or not wanted still fails a later check.
+  let seen = 0;
+  const sentSince = async (n: number): Promise<string[]> => {
+    for (let i = 0; ; i++) {
+      const lines = fs.readFileSync(log, 'utf8').split('\n').slice(seen, -1);
+      if (lines.length >= n || i === 200) return lines;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  };
   try {
+    const hello = await sentSince(1); // the server's blank line at startup, to see that the ledger answers
+    check(JSON.stringify(hello) === '[""]', `sent to ledger at startup ${JSON.stringify(hello)}, want [""]`);
+    seen = 1;
     for (const ex of examples) {
-      const before = sentCount();
       const raw = ex.request.replace(/^Host: 127\.0\.0\.1:8080\r$/m, `Host: 127.0.0.1:${s.port}\r`);
       check(raw !== ex.request, `${ex.id}: Host header not found`);
       const r = await exchange(s.port, raw);
@@ -123,8 +134,9 @@ async function main(): Promise<number> {
       const allowed = new Set([...ex.headers.map(([k]) => k.toLowerCase()), 'date', 'connection', 'keep-alive']);
       for (const k of got.keys()) check(allowed.has(k), `${ex.id}: unexpected header ${k}`);
       check(r.body === ex.body, `${ex.id}: body '${r.body}', want '${ex.body}'`);
-      const sent = fs.readFileSync(log, 'utf8').split('\n').slice(before, -1);
       const want = ex.line === null ? [] : [ex.line];
+      const sent = await sentSince(want.length);
+      seen += want.length;
       check(JSON.stringify(sent) === JSON.stringify(want),
         `${ex.id}: sent to ledger ${JSON.stringify(sent)}, want ${JSON.stringify(want)}`);
     }

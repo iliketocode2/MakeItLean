@@ -191,8 +191,9 @@ def loadConfig (path : FilePath) : IO Config := do
            frameworkVersion := (j.getObjValAs? String "framework_version").toOption }
 
 /-- Run a command, streaming its output; fail if it fails. -/
-def run (cmd : String) (args : Array String) (cwd : Option FilePath := none) : IO Unit := do
-  let child ← IO.Process.spawn { cmd, args, cwd }
+def run (cmd : String) (args : Array String) (cwd : Option FilePath := none)
+    (env : Array (String × Option String) := #[]) : IO Unit := do
+  let child ← IO.Process.spawn { cmd, args, cwd, env }
   let rc ← child.wait
   unless rc == 0 do die s!"`{cmd} {" ".intercalate args.toList}` failed (exit {rc})"
 
@@ -708,6 +709,12 @@ def contract (cfgPath : FilePath) : IO Unit := do
 `mil upgrade`). An external app's pinned framework must be the version its `mil.json` names. An
 app with no `framework_version` predates versioning: legacy rules, with a warning. -/
 def frameworkCheck (cfg : Config) (base : FilePath) : IO Unit := do
+  -- the implementation's file is not locked, and it says which Lean compiles, replays and judges
+  let lean (dir : FilePath) : IO String := do
+    let f := dir / "lean-toolchain"
+    if ← f.pathExists then return (← IO.FS.readFile f).trimAscii.toString else return "(no lean-toolchain)"
+  let (spec, impl) := (← lean base, ← lean (base / cfg.implDir))
+  unless spec == impl do die s!"{cfg.implDir}/lean-toolchain names {impl}, but the spec is for {spec}: they must be the same"
   let mv ← milVersion
   match cfg.frameworkVersion with
   | none =>
@@ -730,6 +737,8 @@ def judge (cfgPath : FilePath) (paranoid : Bool) (checkVersion : Bool := true) :
   if checkVersion then frameworkCheck cfg base
   checkLakefile (base / cfg.implDir)
   buildDeps cfg base
+  -- before the builds too, for a clear message: the sandbox stops Lake from building any other dependency
+  if ← (base / cfg.implDir / "lake-manifest.json").pathExists then checkDeps cfg base
   contract cfgPath
   solution cfgPath
   implLake cfg base #["build"]
@@ -759,6 +768,41 @@ def lockList (cfg : Config) : List String :=
   ["lean-toolchain", "lakefile.lean", "mil.json"] ++
     (if cfg.audit.isSome then ["lake-manifest.json"] else []) ++ cfg.lockFiles
 
+/-- The modules a Lean source imports: its first words are `module`, `prelude` and `import`s with modifiers. -/
+def importsOf (src : String) : List String :=
+  let words := ((stripComments src).map fun c => if c.isWhitespace then ' ' else c).splitOn " " |>.filter (· != "")
+  let rec go : List String → List String
+    | "import" :: "all" :: m :: r => m :: go r
+    | "import" :: m :: r => m :: go r
+    | w :: r => if ["module", "prelude", "public", "meta"].contains w then go r else []
+    | [] => []
+  go words
+
+/-- The lock must cover the whole spec: every source of this app that `spec_module` is built from, and no
+module kept outside `spec_module`'s own names (the review and the spec gates look there). A dependency by
+path is in no lock, so it may only be in the framework's own checkout, or in a clone made at a locked commit. -/
+partial def lockCovers (cfg : Config) (base : FilePath) : IO Unit := do
+  let file (m : String) := m.replace "." "/" ++ ".lean"
+  let rec go (seen : List String) : List String → IO (List String)
+    | [] => return seen
+    | m :: todo => do
+      if m.contains '«' then die s!"spec lock: the spec imports {m}: name modules without «…», so that mil finds their files"
+      if seen.contains m || !(← (base / file m).pathExists) then go seen todo
+      else go (seen ++ [m]) (importsOf (← IO.FS.readFile (base / file m)) ++ todo)
+  let mods ← go [] (cfg.specModule :: cfg.lockFiles.filterMap fun f =>
+    if f.endsWith ".lean" then some ((f.dropEnd 5).toString.replace "/" ".") else none)
+  let outside := mods.filter fun m => m != cfg.specModule && !m.startsWith (cfg.specModule ++ ".")
+  unless outside.isEmpty do
+    die s!"spec lock: the spec is built from {outside}, outside {cfg.specModule}: the review and the spec's gates would not show them. Move them to {cfg.specModule.replace "." "/"}/"
+  let missing := (mods.map file).filter (!(lockList cfg).contains ·)
+  unless missing.isEmpty do
+    die s!"spec lock: the spec is built from files that mil.json's `lock_files` leaves out: {missing}. They could change after the sign-off. Add them (a frozen app then needs a new sign-off)"
+  let home := comps (← IO.FS.realPath (← milHome))
+  let clones := comps ((← IO.FS.realPath base) / ".lake" / "packages")
+  for p in ← pathPackages base do
+    unless home.isPrefixOf (comps p) || clones.isPrefixOf (comps p) do
+      die s!"spec lock: the spec depends on {p} by path, so the lock cannot cover it. Require it by git, at a commit"
+
 /-- The lock id: the sha256 of spec.lock itself (sign-off line included). The user keeps it
 outside the app directory; `--lock <id>` checks the directory's spec.lock against it. -/
 def lockId (base : FilePath) : IO String := do
@@ -771,6 +815,7 @@ def freeze (cfgPath : FilePath) (who : String) : IO Unit := do
   let base := cfgPath.parent.getD "."
   if ← (base / "spec.lock").pathExists then die "spec.lock exists: the spec is frozen; changes need a new sign-off"
   run "lake" #["build"] base
+  lockCovers cfg base
   let sums ← capture "sha256sum" (lockList cfg).toArray base
   IO.FS.writeFile (base / "spec.lock") s!"# Frozen spec. Signed off by: {who}\n{sums}"
   let id ← lockId base
@@ -813,6 +858,7 @@ def checkLock (cfgPath : FilePath) (expected : Option String := none) : IO Unit 
   let extra := listed.filter (!want.contains ·)
   unless missing.isEmpty && extra.isEmpty do
     die s!"spec.lock MISMATCH: the lock does not cover exactly mil.json's files (missing: {missing}; unexpected: {extra})"
+  lockCovers cfg base
   let id ← lockId base
   match expected with
   | some want =>
@@ -827,6 +873,11 @@ def review (cfgPath : FilePath) : IO Unit := do
   let cfg ← loadConfig cfgPath
   let base := cfgPath.parent.getD "."
   let pfx := cfg.specModule
+  lockCovers cfg base
+  -- from the sources shown, not from compiled files that might say something else
+  if ← (base / ".lake").isDir then
+    let built := base / ".lake" / "build"
+    if ((← (try some <$> built.symlinkMetadata catch _ => Pure.pure none)).any (·.type == .dir)) then IO.FS.removeDirAll built
   IO.FS.writeFile (base / ".mil_review.lean") s!"import {pfx}\nimport MakeItLean.Review\n#spec_review {pfx} \"SPEC_REVIEW.md\"\n"
   -- An external app's build never imports MakeItLean.Review, so its git copy is not built yet.
   run "lake" #["build", pfx, "MakeItLean.Review"] base
@@ -855,6 +906,10 @@ def review (cfgPath : FilePath) : IO Unit := do
       if e.path.extension == some "lean" then
         extra := extra ++ s!"\n### `{e.fileName}`\n\n```lean\n" ++ "\n".intercalate (← guards e.path) ++ "\n```\n"
   else extra := extra ++ "\n## Spec critic\n\nNo `SpecCritic/` directory: the spec critic's checks are missing.\n"
+  extra := extra ++ "\n## The frozen files in full\n\nWhat the sign-off covers, word for word. Anything the lists above leave out \
+    (private definitions, instances, notation) is here.\n"
+  for f in cfg.lockFiles do
+    extra := extra ++ s!"\n### `{f}` (all of it)\n\n`````{if f.endsWith ".lean" then "lean" else ""}\n{(← IO.FS.readFile (base / f)).trimAsciiEnd}\n`````\n"
   IO.FS.writeFile (base / "SPEC_REVIEW.md") ((← IO.FS.readFile (base / "SPEC_REVIEW.md")) ++ extra)
 
 /-- Where an app outside the checkout fetches the framework from: `MIL_GIT_URL` / `MIL_GIT_REV`,
@@ -1000,6 +1055,11 @@ def init (name dir : String) (template : String := "app") (agent : Option String
   let root ← milHome
   let tmpl := root / "templates" / template
   if ← (FilePath.mk dir).pathExists then die s!"{dir} already exists"
+  -- it becomes module, package, program and GitHub variable names
+  unless name.toList.head?.any Char.isAlpha && name.toList.all Char.isAlphanum do
+    die s!"{name}: an app's name is made of letters and digits, a letter first (such as InvoiceSplit)"
+  if ["Lean", "Lake", "Init", "Std", "Main", "Serve", "Check", "MakeItLean", "LeanKV", "LeanKVImpl", "AppName"].contains name then
+    die s!"{name} is the name of a module the app uses: choose another"
   IO.FS.createDirAll ((FilePath.mk dir).parent.getD ".")
   run "cp" #["-r", tmpl.toString, dir]
   -- the parts of `bridge/` that are the same for every app
@@ -1201,6 +1261,12 @@ def verifiedAudit (cfg : Config) (base : FilePath) : IO Unit := do
         pin "refines" s.refines [], pin "pickOk" s.pickOk [s.pick],
         pin "crash_consistent" s.crashConsistent [s.pick]])]) [tmp.toString]
 
+/-- The modules the self-test leaves alone because the audit proves things about them (a legacy app's by convention). -/
+def provenPrefixes (cfg : Config) : List String :=
+  match cfg.audit with
+  | some a => auditPrefixes cfg a
+  | none => cfg.solutionImports ++ [cfg.solutionModule, ((cfg.solutionImports.head?.getD "").takeWhile (· != '.')).toString ++ ".Core"]
+
 /-- The trust and shell gates: `TRUST.md` exists and every Lean name it cites exists; the shell's
 `main` reaches the verified `pick` and `execPick`. The names are looked up
 in the implementation, its proofs, the shell, the solution and the spec's hole-free modules. -/
@@ -1225,7 +1291,8 @@ def trust (cfg : Config) (base : FilePath) : IO Unit := do
      ("unproven", toJson true)] ++
     -- the shell must reach the filled holes (those filled by a plain name) and the substrate runner
     (if cfg.pure then [] else [("calls", Json.mkObj [("entry", toJson "main"), ("root", toJson root),
-      ("want", toJson (fills ++ ["LeanKV.Core.execPick"]))])]) ++
+      ("want", toJson (fills ++ ["LeanKV.Core.execPick"])), ("holes", toJson (cfg.holes.map (·.1))),
+      ("proven", toJson (provenPrefixes cfg))])]) ++
     -- again, now that the shell is loaded: a verified module only the shell imports counts too
     (match cfg.audit with
       | some a => [verifiedCheck (auditPrefixes cfg a) (auditShell cfg a)]
@@ -1236,23 +1303,11 @@ def trust (cfg : Config) (base : FilePath) : IO Unit := do
     implLake cfg base #["build", oracle]
     cleanAudit cfg base [oracle] shells [("unproven", toJson true)] (strict := true)
 
-/-- The modules a Lean source imports: its first words are `module`, `prelude` and `import`s with modifiers. -/
-def importsOf (src : String) : List String :=
-  let words := ((stripComments src).map fun c => if c.isWhitespace then ' ' else c).splitOn " " |>.filter (· != "")
-  let rec go : List String → List String
-    | "import" :: "all" :: m :: r => m :: go r
-    | "import" :: m :: r => m :: go r
-    | w :: r => if ["module", "prelude", "public", "meta"].contains w then go r else []
-    | [] => []
-  go words
-
 /-- The source files of the code the self-test must cover: `Text.lean`, `Shell.lean` and every other file of the
 implementation the shell is built from, except the modules the audit proves things about. -/
 partial def shellFiles (cfg : Config) (impl : FilePath) : IO (List String) := do
   let root := implRoot cfg
-  let proven := match cfg.audit with
-    | some a => auditPrefixes cfg a
-    | none => cfg.solutionImports ++ [cfg.solutionModule, root ++ ".Core"]
+  let proven := provenPrefixes cfg
   let rec go (seen : List String) : List String → IO (List String)
     | [] => return seen
     | m :: todo => do
@@ -1430,6 +1485,7 @@ gates, spec critic, the TRUST.md table rules, contract and comparator, the verif
 trust-name and shell-wiring gates. -/
 def sharedSteps (cfg : Config) (cfgPath base : FilePath) (paranoid : Bool) : IO Unit := do
   IO.println "== spec gates"; run "lake" #["build"] base
+  lockCovers cfg base
   IO.println "== spec critic"; specCritic cfg base
   unless cfg.pure do IO.println "== oracle"; oracleCheck cfg base
   if cfg.audit.isSome then IO.println "== trust manifest rules"; trustRules cfg base
@@ -1447,6 +1503,10 @@ def uncheckedPrograms (cfg : Config) (base : FilePath) : IO String := do
   | [] => return ""
   | l => return s!" -- PROGRAM NOT CHECKED: {", ".intercalate (l.map (·.2.2))}. Nothing above shows that it calls the verified code or prints what that returns; test the program itself"
 
+/-- Which code was proven to be which function of the spec: `fill.json` chooses, and it is not locked. -/
+def printFills (cfg : Config) : IO Unit := do
+  for (hole, code) in cfg.holes do IO.println s!"proven: {hole} is {code}"
+
 /-- `mil check`: the development loop. Everything `mil audit` checks except the lock, the
 comparator's `--paranoid` mode and the self-test (the slow part), so it is never a release check. -/
 def check (cfgPath : FilePath) : IO Unit := do
@@ -1454,7 +1514,42 @@ def check (cfgPath : FilePath) : IO Unit := do
   let base := cfgPath.parent.getD "."
   frameworkCheck cfg base
   sharedSteps cfg cfgPath base (paranoid := false)
+  printFills cfg
   IO.println ("CHECK PASSED (a development check, not a release audit: no lock, no --paranoid comparator, no self-test; run `mil audit`)" ++ (← uncheckedPrograms cfg base))
+
+/-- Git settings under which this framework's commits come from its own checkout (`mil`'s) instead of the
+network: the same commits, whatever their address, because a commit's name is the hash of its content. -/
+def frameworkFromHere (base : FilePath) : IO (Array (String × Option String)) := do
+  let home := (← IO.FS.realPath (← milHome)).toString
+  let git (args : Array String) : IO (Option String) := do
+    let o ← IO.Process.output { cmd := "git", args := #["-C", home] ++ args }
+    return if o.exitCode == 0 then some o.stdout.trimAscii.toString else none
+  -- (Lake cannot fetch from a shallow clone)
+  unless (← git #["rev-parse", "--is-shallow-repository"]) == some "false" do return #[]
+  let j ← IO.ofExcept (Json.parse (← IO.FS.readFile (base / "lake-manifest.json")))
+  let mut urls : List String := []
+  for p in (j.getObjValAs? (Array Json) "packages").toOption.getD #[] do
+    let s (k : String) := (p.getObjValAs? String k).toOption.getD ""
+    if s "type" == "git" && s "url" != home && !urls.contains (s "url") then
+      if (← git #["cat-file", "-e", s "rev" ++ "^{commit}"]).isSome then urls := urls ++ [s "url"]
+  let old := ((← IO.getEnv "GIT_CONFIG_COUNT").bind (·.toNat?)).getD 0
+  let mut env := #[("GIT_CONFIG_COUNT", some (toString (old + urls.length)))]
+  for (u, i) in urls.zip (List.range urls.length) do
+    env := env ++ #[(s!"GIT_CONFIG_KEY_{old + i}", some s!"url.{home}.insteadOf"), (s!"GIT_CONFIG_VALUE_{old + i}", some u)]
+  return env
+
+/-- Build from the sources the lock covers and nothing else. Lake reuses compiled files and clones it finds in
+`.lake`, edited or not, so whoever can write the app's folder could put another spec, or other gates, there.
+Everything in the two `.lake` folders is made again: the dependencies at the commits in the (locked) manifest. -/
+def freshBuild (cfg : Config) (base : FilePath) : IO Unit := do
+  checkLakefile (base / cfg.implDir)
+  let outs := [base / cfg.implDir / ".lake", base / ".lake"]
+  for out in outs do  -- itself, not what a link points to: a planted link must not have another folder emptied
+    if let some m ← (try some <$> out.symlinkMetadata catch _ => Pure.pure none) then
+      unless m.type == .dir do die s!"{out} is not a directory"
+  IO.println "clean build: removing .lake and impl/.lake"
+  for out in outs do if ← out.pathExists then IO.FS.removeDirAll out
+  run "lake" #["build"] base (← frameworkFromHere base)
 
 /-- `mil audit`: lock (required unless --allow-unfrozen), spec gates, spec critic, contract,
 comparator (--paranoid), verified-code audit, self-test, trust manifest. -/
@@ -1469,19 +1564,14 @@ def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String 
   else if expected.isSome then die "no spec.lock, but --lock names a signed-off lock id: the lock was removed"
   else if allowUnfrozen then IO.println "WARNING: spec not frozen (no spec.lock); this audit is not a release check"
   else die "no spec.lock: the spec was never frozen. Freeze it after sign-off (`mil freeze`), or pass --allow-unfrozen for a development run"
-  -- build from the sources audited: Lake reuses what is in `impl/.lake/build`, edited or not
-  checkLakefile (base / cfg.implDir)
-  let out := base / cfg.implDir / ".lake"
-  let built := out / "build"
-  let isDir (p : FilePath) : IO Bool :=  -- itself, not what a link points to: the implementation could plant one
-    return (← (try some <$> p.symlinkMetadata catch _ => Pure.pure none)).any (·.type == .dir)
-  if (← isDir out) && (← isDir built) then
-    IO.println "clean build: removing impl/.lake/build"; IO.FS.removeDirAll built
+  freshBuild cfg base
+  frameworkCheck cfg base  -- again: the framework the app pins is a fresh copy now
   sharedSteps cfg cfgPath base (paranoid := true)
   unless cfg.pure do IO.println "== self-test (Stage 5)"; selftestCmd cfgPath
   if cfg.audit.isSome then survivorsExplained cfg base; coverageExplained cfg base
   else IO.println "WARNING: legacy app (no `audit` section): the TRUST.md rules are not applied"
   let rest ← uncheckedPrograms cfg base
+  printFills cfg
   if ← (base / "spec.lock").pathExists then
     let id ← lockId base
     IO.println ((if expected.isSome then s!"AUDIT PASSED (spec lock {id}, the signed-off id)"

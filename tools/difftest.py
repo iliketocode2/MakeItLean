@@ -172,12 +172,18 @@ def run(cmd, lines, tmp_root, system=False, state=None, kill=False):
         return answers(p.stdout), p.returncode, p.stderr
 
 
+class OracleFailure(Exception):
+    """The reference itself failed: neither agreement nor disagreement."""
+
+
 def disagree(sut, oracle, items, tmp_root):
     """None if both sides agree on `items` (commands and stops), else a description of the first difference."""
     at = [k for k, l in enumerate(items) if isinstance(l, str)]
     lines = [items[k] for k in at]
     a, rc_a, err_a = run_system(sut, items, tmp_root)
-    b, _, _ = run(oracle, lines, tmp_root)
+    b, rc_b, err_b = run(oracle, lines, tmp_root)
+    if rc_b != 0 or len(b) < len(lines):  # it says nothing about the system
+        raise OracleFailure(f"the oracle answered {len(b)} of {len(lines)} lines (exit {rc_b}): {err_b.strip()[-800:]}")
     for i in range(len(lines)):
         x = a[i] if i < len(a) else f"<no answer; exit {rc_a}; stderr: {err_a.strip()[:200]}>"
         y = b[i] if i < len(b) else "<no answer>"
@@ -254,4 +260,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try: main()
+    except OracleFailure as e: print(f"difftest: {e}"); sys.exit(2)

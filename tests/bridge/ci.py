@@ -9,7 +9,7 @@ yml = open(os.path.join(app, "ci", "mil-audit.yml")).read()
 left = re.findall(r"MIL_FRAMEWORK_\w+|APP_PATH|AppName", yml)
 if left: sys.exit(f"FAILED: placeholders left in the workflow: {left}")
 top = git("rev-parse", "--show-toplevel", cwd=app)
-env = dict(re.findall(r"^  (APP|MIL_URL|MIL_REV): (\S+)$", yml, re.M))
+env = dict(re.findall(r'^  (APP|MIL_URL|MIL_REV): "?([^"\s]+)', yml, re.M))
 if env["APP"] != os.path.relpath(app, top): sys.exit(f"FAILED: the workflow looks for the app in {env['APP']}")
 
 
@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="mil-ci-") as d:
     git("clone", "-q", top, d + "/repo", cwd=d)
     files = {k: os.path.join(d, k) for k in ("GITHUB_ENV", "GITHUB_PATH")}
     for f in files.values(): open(f, "w").close()
-    env = {**{k: v for k, v in os.environ.items() if not k.startswith("MIL_")}, **env, **files, "RUNNER_TEMP": d}
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith(("MIL_", "GIT_CONFIG"))}, **env, **files, "RUNNER_TEMP": d}
 
     def run(name, want_ok=True, **more):
         # what earlier steps left for this one
@@ -35,10 +35,25 @@ with tempfile.TemporaryDirectory(prefix="mil-ci-") as d:
             print(p.stdout[-3000:]); sys.exit(f"FAILED: workflow step {name} {more}: exit {p.returncode}")
         return p.stdout
 
-    run("Build mil")
+    # only this step can reach the framework's address (all.sh gives one nobody answers): the audit fetches the
+    # app's dependencies again, and must take them from the checkout this step makes
+    run("Build mil", **{k: v for k, v in os.environ.items() if k.startswith("GIT_CONFIG")})
     if "MIL_LOCK_" not in run("Audit", False, LOCK=""): sys.exit("FAILED: no lock id: the wrong error")
     if "signed-off id" not in run("Audit", False, LOCK="0" * 64): sys.exit("FAILED: a wrong lock id: the wrong error")
+    forged = d + f"/repo/{env['APP']}/.lake/build/x"
+    os.makedirs(os.path.dirname(forged), exist_ok=True); open(forged, "w").close()
+    git("add", "-f", forged, cwd=d + "/repo")
+    if "is committed" not in run("Audit", False, LOCK=lock): sys.exit("FAILED: committed build output: the wrong error")
+    git("rm", "-qf", forged, cwd=d + "/repo")
     out = run("Audit", LOCK=lock) + run("Bridge")
     for want in ("AUDIT PASSED", "bridge test: PASSED"):
         if want not in out: sys.exit(f"FAILED: the workflow never said {want}")
-print("ci/mil-audit.yml: a fresh clone is audited and its bridge passes; a missing or wrong lock id fails")
+    # an edited copy of the framework in the app's folder is replaced, not believed
+    gates = [os.path.join(p, "Gates.lean") for p, _, fs in os.walk(f"{d}/repo/{env['APP']}/.lake/packages") if "Gates.lean" in fs and p.endswith("/MakeItLean")]
+    if len(gates) != 1: sys.exit(f"FAILED: the app's copy of the framework: {gates}")
+    honest = open(gates[0]).read(); open(gates[0], "a").write("-- edited\n")
+    run("Audit", LOCK=lock)
+    if open(gates[0]).read() != honest: sys.exit("FAILED: the audit used an edited copy of the framework")
+    got = subprocess.run(f"tar -xzf *-bridge.tgz && echo '{{\"fn\":\"functions\"}}' | ./*-bridge", shell=True, cwd=d, capture_output=True, text=True)
+    if '"ok"' not in got.stdout: sys.exit(f"FAILED: the program to download does not run: {got.stderr}")
+print("ci/mil-audit.yml: a fresh clone is audited, its bridge passes and the download runs; a missing or wrong lock id and committed build output fail")

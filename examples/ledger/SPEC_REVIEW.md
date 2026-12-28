@@ -12,7 +12,7 @@ in-memory index.
 *Status:* **Implementation hole**: filled by the implementer; nothing else may change
 
 ```lean
-Ledger.Spec.Impl.pick : LeanKV.Spec.Tree → Ledger.Spec.LCmd ByteArray → LeanKV.Spec.Cmd ByteArray
+def Impl.pick : Tree → LCmd ByteArray → Cmd ByteArray := sorry
 ```
 
 ### `Ledger.Spec.impl_pick_ok`
@@ -37,7 +37,7 @@ The largest balance an account may hold, and the largest amount: 2⁶³ − 1 =
 9,223,372,036,854,775,807 cents (R3, R4).
 
 ```lean
-Ledger.Spec.maxBalance : Nat
+def maxBalance : Nat := 2 ^ 63 - 1
 ```
 
 ### `Ledger.Spec.nameByte`
@@ -46,7 +46,9 @@ A byte allowed in an account name: an ASCII digit `0`–`9`, upper-case letter `
 lower-case letter `a`–`z`, or one of `-`, `_`, `.` (R2).
 
 ```lean
-Ledger.Spec.nameByte (b : UInt8) : Bool
+def nameByte (b : UInt8) : Bool :=
+  (0x30 ≤ b && b ≤ 0x39) || (0x41 ≤ b && b ≤ 0x5A) || (0x61 ≤ b && b ≤ 0x7A) ||
+    b == 0x2D || b == 0x5F || b == 0x2E
 ```
 
 ### `Ledger.Spec.validName`
@@ -55,7 +57,7 @@ An account name is valid when it is 1 to 64 bytes long and every byte is allowed
 (R2). Names are compared byte for byte, so they are case-sensitive.
 
 ```lean
-Ledger.Spec.validName (n : LeanKV.Spec.Bytes) : Bool
+def validName (n : Bytes) : Bool := 1 ≤ n.length && n.length ≤ 64 && n.all nameByte
 ```
 
 ### `Ledger.Spec.validAmount`
@@ -63,7 +65,7 @@ Ledger.Spec.validName (n : LeanKV.Spec.Bytes) : Bool
 An amount is valid when it is at least 1 cent and at most `maxBalance` (R4).
 
 ```lean
-Ledger.Spec.validAmount (a : Nat) : Bool
+def validAmount (a : Nat) : Bool := 1 ≤ a && a ≤ maxBalance
 ```
 
 ### `Ledger.Spec.LCmd`
@@ -72,7 +74,22 @@ A Ledger command, generic in the byte-string type of account names (spec: lists;
 implementation: arrays). Amounts are whole cents.
 
 ```lean
-Ledger.Spec.LCmd (β : Type) : Type
+inductive LCmd (β : Type) where
+  /-- English: `open NAME`: create account NAME with balance 0 (R6). -/
+  | openAccount (n : β)
+  /-- English: `deposit NAME AMOUNT`: add AMOUNT to NAME's balance (R7). -/
+  | deposit (n : β) (a : Nat)
+  /-- English: `withdraw NAME AMOUNT`: subtract AMOUNT from NAME's balance (R8). -/
+  | withdraw (n : β) (a : Nat)
+  /-- English: `transfer FROM TO AMOUNT`: move AMOUNT from account FROM to account TO (R9). -/
+  | transfer (src dst : β) (a : Nat)
+  /-- English: `balance NAME`: answer NAME's balance (R10). -/
+  | balance (n : β)
+  /-- English: `accounts`: answer every account and its balance, in name order (R10a). -/
+  | accounts
+  /-- English: `total`: answer the sum of all balances (R10b). -/
+  | total
+  deriving Repr, DecidableEq
 ```
 
 ### `Ledger.Spec.LCmd.openAccount`
@@ -80,7 +97,7 @@ Ledger.Spec.LCmd (β : Type) : Type
 `open NAME`: create account NAME with balance 0 (R6).
 
 ```lean
-Ledger.Spec.LCmd.openAccount {β : Type} (n : β) : Ledger.Spec.LCmd β
+  | openAccount (n : β)
 ```
 
 ### `Ledger.Spec.LCmd.deposit`
@@ -88,7 +105,7 @@ Ledger.Spec.LCmd.openAccount {β : Type} (n : β) : Ledger.Spec.LCmd β
 `deposit NAME AMOUNT`: add AMOUNT to NAME's balance (R7).
 
 ```lean
-Ledger.Spec.LCmd.deposit {β : Type} (n : β) (a : Nat) : Ledger.Spec.LCmd β
+  | deposit (n : β) (a : Nat)
 ```
 
 ### `Ledger.Spec.LCmd.withdraw`
@@ -96,7 +113,7 @@ Ledger.Spec.LCmd.deposit {β : Type} (n : β) (a : Nat) : Ledger.Spec.LCmd β
 `withdraw NAME AMOUNT`: subtract AMOUNT from NAME's balance (R8).
 
 ```lean
-Ledger.Spec.LCmd.withdraw {β : Type} (n : β) (a : Nat) : Ledger.Spec.LCmd β
+  | withdraw (n : β) (a : Nat)
 ```
 
 ### `Ledger.Spec.LCmd.transfer`
@@ -104,7 +121,7 @@ Ledger.Spec.LCmd.withdraw {β : Type} (n : β) (a : Nat) : Ledger.Spec.LCmd β
 `transfer FROM TO AMOUNT`: move AMOUNT from account FROM to account TO (R9).
 
 ```lean
-Ledger.Spec.LCmd.transfer {β : Type} (src dst : β) (a : Nat) : Ledger.Spec.LCmd β
+  | transfer (src dst : β) (a : Nat)
 ```
 
 ### `Ledger.Spec.LCmd.balance`
@@ -112,7 +129,7 @@ Ledger.Spec.LCmd.transfer {β : Type} (src dst : β) (a : Nat) : Ledger.Spec.LCm
 `balance NAME`: answer NAME's balance (R10).
 
 ```lean
-Ledger.Spec.LCmd.balance {β : Type} (n : β) : Ledger.Spec.LCmd β
+  | balance (n : β)
 ```
 
 ### `Ledger.Spec.LCmd.accounts`
@@ -120,7 +137,7 @@ Ledger.Spec.LCmd.balance {β : Type} (n : β) : Ledger.Spec.LCmd β
 `accounts`: answer every account and its balance, in name order (R10a).
 
 ```lean
-Ledger.Spec.LCmd.accounts {β : Type} : Ledger.Spec.LCmd β
+  | accounts
 ```
 
 ### `Ledger.Spec.LCmd.total`
@@ -128,7 +145,7 @@ Ledger.Spec.LCmd.accounts {β : Type} : Ledger.Spec.LCmd β
 `total`: answer the sum of all balances (R10b).
 
 ```lean
-Ledger.Spec.LCmd.total {β : Type} : Ledger.Spec.LCmd β
+  | total
 ```
 
 ### `Ledger.Spec.LCmd.map`
@@ -136,7 +153,14 @@ Ledger.Spec.LCmd.total {β : Type} : Ledger.Spec.LCmd β
 Change the byte-string representation of the names inside a command.
 
 ```lean
-Ledger.Spec.LCmd.map {β γ : Type} (f : β → γ) : Ledger.Spec.LCmd β → Ledger.Spec.LCmd γ
+def LCmd.map {β γ : Type} (f : β → γ) : LCmd β → LCmd γ
+  | .openAccount n => .openAccount (f n)
+  | .deposit n a => .deposit (f n) a
+  | .withdraw n a => .withdraw (f n) a
+  | .transfer s d a => .transfer (f s) (f d) a
+  | .balance n => .balance (f n)
+  | .accounts => .accounts
+  | .total => .total
 ```
 
 ### `Ledger.Spec.LErr`
@@ -144,7 +168,22 @@ Ledger.Spec.LCmd.map {β γ : Type} (f : β → γ) : Ledger.Spec.LCmd β → Le
 Why a command was refused (§3). A refused command changes nothing.
 
 ```lean
-Ledger.Spec.LErr : Type
+inductive LErr where
+  /-- English: `BAD_NAME`: a name is not 1–64 allowed bytes (R2). -/
+  | badName
+  /-- English: `BAD_AMOUNT`: the amount is 0 or more than `maxBalance` (R4). -/
+  | badAmount
+  /-- English: `ACCOUNT_EXISTS`: `open` of a name that already has an account (R6). -/
+  | accountExists
+  /-- English: `UNKNOWN_ACCOUNT n`: there is no account named `n`. -/
+  | unknownAccount (n : Bytes)
+  /-- English: `INSUFFICIENT_FUNDS`: the balance is smaller than the amount taken out (R8, R9). -/
+  | insufficientFunds
+  /-- English: `BALANCE_LIMIT`: the new balance would exceed `maxBalance` (R7, R9). -/
+  | balanceLimit
+  /-- English: `SAME_ACCOUNT`: a transfer from an account to itself (R9, D4). -/
+  | sameAccount
+  deriving Repr, DecidableEq
 ```
 
 ### `Ledger.Spec.LErr.badName`
@@ -152,7 +191,7 @@ Ledger.Spec.LErr : Type
 `BAD_NAME`: a name is not 1–64 allowed bytes (R2).
 
 ```lean
-Ledger.Spec.LErr.badName : Ledger.Spec.LErr
+  | badName
 ```
 
 ### `Ledger.Spec.LErr.badAmount`
@@ -160,7 +199,7 @@ Ledger.Spec.LErr.badName : Ledger.Spec.LErr
 `BAD_AMOUNT`: the amount is 0 or more than `maxBalance` (R4).
 
 ```lean
-Ledger.Spec.LErr.badAmount : Ledger.Spec.LErr
+  | badAmount
 ```
 
 ### `Ledger.Spec.LErr.accountExists`
@@ -168,7 +207,7 @@ Ledger.Spec.LErr.badAmount : Ledger.Spec.LErr
 `ACCOUNT_EXISTS`: `open` of a name that already has an account (R6).
 
 ```lean
-Ledger.Spec.LErr.accountExists : Ledger.Spec.LErr
+  | accountExists
 ```
 
 ### `Ledger.Spec.LErr.unknownAccount`
@@ -176,7 +215,7 @@ Ledger.Spec.LErr.accountExists : Ledger.Spec.LErr
 `UNKNOWN_ACCOUNT n`: there is no account named `n`.
 
 ```lean
-Ledger.Spec.LErr.unknownAccount (n : LeanKV.Spec.Bytes) : Ledger.Spec.LErr
+  | unknownAccount (n : Bytes)
 ```
 
 ### `Ledger.Spec.LErr.insufficientFunds`
@@ -184,7 +223,7 @@ Ledger.Spec.LErr.unknownAccount (n : LeanKV.Spec.Bytes) : Ledger.Spec.LErr
 `INSUFFICIENT_FUNDS`: the balance is smaller than the amount taken out (R8, R9).
 
 ```lean
-Ledger.Spec.LErr.insufficientFunds : Ledger.Spec.LErr
+  | insufficientFunds
 ```
 
 ### `Ledger.Spec.LErr.balanceLimit`
@@ -192,7 +231,7 @@ Ledger.Spec.LErr.insufficientFunds : Ledger.Spec.LErr
 `BALANCE_LIMIT`: the new balance would exceed `maxBalance` (R7, R9).
 
 ```lean
-Ledger.Spec.LErr.balanceLimit : Ledger.Spec.LErr
+  | balanceLimit
 ```
 
 ### `Ledger.Spec.LErr.sameAccount`
@@ -200,7 +239,7 @@ Ledger.Spec.LErr.balanceLimit : Ledger.Spec.LErr
 `SAME_ACCOUNT`: a transfer from an account to itself (R9, D4).
 
 ```lean
-Ledger.Spec.LErr.sameAccount : Ledger.Spec.LErr
+  | sameAccount
 ```
 
 ### `Ledger.Spec.LResp`
@@ -208,7 +247,18 @@ Ledger.Spec.LErr.sameAccount : Ledger.Spec.LErr
 The answer to a command.
 
 ```lean
-Ledger.Spec.LResp : Type
+inductive LResp where
+  /-- English: `OK`: `open` or `transfer` succeeded. -/
+  | ok
+  /-- English: `BALANCE b`: an account's balance (after `deposit`/`withdraw`: the new one). -/
+  | balance (b : Nat)
+  /-- English: `ACCOUNTS …`: every account and its balance, in ascending name order. -/
+  | accounts (l : List (Bytes × Nat))
+  /-- English: `TOTAL t`: the sum of all balances. -/
+  | total (t : Nat)
+  /-- English: `ERR e`: the command was refused for reason `e` and changed nothing. -/
+  | err (e : LErr)
+  deriving Repr, DecidableEq
 ```
 
 ### `Ledger.Spec.LResp.ok`
@@ -216,7 +266,7 @@ Ledger.Spec.LResp : Type
 `OK`: `open` or `transfer` succeeded.
 
 ```lean
-Ledger.Spec.LResp.ok : Ledger.Spec.LResp
+  | ok
 ```
 
 ### `Ledger.Spec.LResp.balance`
@@ -224,7 +274,7 @@ Ledger.Spec.LResp.ok : Ledger.Spec.LResp
 `BALANCE b`: an account's balance (after `deposit`/`withdraw`: the new one).
 
 ```lean
-Ledger.Spec.LResp.balance (b : Nat) : Ledger.Spec.LResp
+  | balance (b : Nat)
 ```
 
 ### `Ledger.Spec.LResp.accounts`
@@ -232,7 +282,7 @@ Ledger.Spec.LResp.balance (b : Nat) : Ledger.Spec.LResp
 `ACCOUNTS …`: every account and its balance, in ascending name order.
 
 ```lean
-Ledger.Spec.LResp.accounts (l : List (LeanKV.Spec.Bytes × Nat)) : Ledger.Spec.LResp
+  | accounts (l : List (Bytes × Nat))
 ```
 
 ### `Ledger.Spec.LResp.total`
@@ -240,7 +290,7 @@ Ledger.Spec.LResp.accounts (l : List (LeanKV.Spec.Bytes × Nat)) : Ledger.Spec.L
 `TOTAL t`: the sum of all balances.
 
 ```lean
-Ledger.Spec.LResp.total (t : Nat) : Ledger.Spec.LResp
+  | total (t : Nat)
 ```
 
 ### `Ledger.Spec.LResp.err`
@@ -248,7 +298,7 @@ Ledger.Spec.LResp.total (t : Nat) : Ledger.Spec.LResp
 `ERR e`: the command was refused for reason `e` and changed nothing.
 
 ```lean
-Ledger.Spec.LResp.err (e : Ledger.Spec.LErr) : Ledger.Spec.LResp
+  | err (e : LErr)
 ```
 
 ### `Ledger.Spec.LState`
@@ -257,7 +307,7 @@ The reference state: every account with its balance, as (name, balance) pairs in
 ascending name order (bytewise, as LeanKV orders keys). The empty list is the new ledger.
 
 ```lean
-Ledger.Spec.LState : Type
+abbrev LState := List (Bytes × Nat)
 ```
 
 ### `Ledger.Spec.LState.bal`
@@ -265,7 +315,8 @@ Ledger.Spec.LState : Type
 The balance of account `n`, or nothing if there is no such account.
 
 ```lean
-Ledger.Spec.LState.bal (s : Ledger.Spec.LState) (n : LeanKV.Spec.Bytes) : Option Nat
+def LState.bal (s : LState) (n : Bytes) : Option Nat :=
+  (s.find? (fun p => p.1 == n)).map Prod.snd
 ```
 
 ### `Ledger.Spec.LState.set`
@@ -274,7 +325,12 @@ Set account `n`'s balance to `v`, creating the account if it is missing, and kee
 the list in name order. (The same walk as LeanKV's `Store.insert`.)
 
 ```lean
-Ledger.Spec.LState.set : Ledger.Spec.LState → LeanKV.Spec.Bytes → Nat → Ledger.Spec.LState
+def LState.set : LState → Bytes → Nat → LState
+  | [], k, v => [(k, v)]
+  | (k', v') :: rest, k, v =>
+    if bytesLt k k' then (k, v) :: (k', v') :: rest
+    else if k == k' then (k, v) :: rest
+    else (k', v') :: LState.set rest k v
 ```
 
 ### `Ledger.Spec.LState.total`
@@ -282,7 +338,7 @@ Ledger.Spec.LState.set : Ledger.Spec.LState → LeanKV.Spec.Bytes → Nat → Le
 The total money in the ledger: the sum of all balances (R5).
 
 ```lean
-Ledger.Spec.LState.total (s : Ledger.Spec.LState) : Nat
+def LState.total (s : LState) : Nat := (s.map Prod.snd).sum
 ```
 
 ### `Ledger.Spec.Plan`
@@ -290,7 +346,17 @@ Ledger.Spec.LState.total (s : Ledger.Spec.LState) : Nat
 What a command does, decided from balance lookups alone.
 
 ```lean
-Ledger.Spec.Plan : Type
+inductive Plan where
+  /-- English: Refuse with this reason; nothing changes. -/
+  | refuse (e : LErr)
+  /-- English: Answer this, changing nothing. -/
+  | answer (r : LResp)
+  /-- English: Set each listed account to the listed balance, in order, then answer `r`. -/
+  | write (ups : List (Bytes × Nat)) (r : LResp)
+  /-- English: Answer the list of all accounts (`accounts`); nothing changes. -/
+  | listAll
+  /-- English: Answer the total of all balances (`total`); nothing changes. -/
+  | sumAll
 ```
 
 ### `Ledger.Spec.Plan.refuse`
@@ -298,7 +364,7 @@ Ledger.Spec.Plan : Type
 Refuse with this reason; nothing changes.
 
 ```lean
-Ledger.Spec.Plan.refuse (e : Ledger.Spec.LErr) : Ledger.Spec.Plan
+  | refuse (e : LErr)
 ```
 
 ### `Ledger.Spec.Plan.answer`
@@ -306,7 +372,7 @@ Ledger.Spec.Plan.refuse (e : Ledger.Spec.LErr) : Ledger.Spec.Plan
 Answer this, changing nothing.
 
 ```lean
-Ledger.Spec.Plan.answer (r : Ledger.Spec.LResp) : Ledger.Spec.Plan
+  | answer (r : LResp)
 ```
 
 ### `Ledger.Spec.Plan.write`
@@ -314,7 +380,7 @@ Ledger.Spec.Plan.answer (r : Ledger.Spec.LResp) : Ledger.Spec.Plan
 Set each listed account to the listed balance, in order, then answer `r`.
 
 ```lean
-Ledger.Spec.Plan.write (ups : List (LeanKV.Spec.Bytes × Nat)) (r : Ledger.Spec.LResp) : Ledger.Spec.Plan
+  | write (ups : List (Bytes × Nat)) (r : LResp)
 ```
 
 ### `Ledger.Spec.Plan.listAll`
@@ -322,7 +388,7 @@ Ledger.Spec.Plan.write (ups : List (LeanKV.Spec.Bytes × Nat)) (r : Ledger.Spec.
 Answer the list of all accounts (`accounts`); nothing changes.
 
 ```lean
-Ledger.Spec.Plan.listAll : Ledger.Spec.Plan
+  | listAll
 ```
 
 ### `Ledger.Spec.Plan.sumAll`
@@ -330,7 +396,7 @@ Ledger.Spec.Plan.listAll : Ledger.Spec.Plan
 Answer the total of all balances (`total`); nothing changes.
 
 ```lean
-Ledger.Spec.Plan.sumAll : Ledger.Spec.Plan
+  | sumAll
 ```
 
 ### `Ledger.Spec.plan`
@@ -349,7 +415,45 @@ the balance of account `n`, or nothing if there is no such account.
 * `accounts`, `total`: answer from the whole ledger.
 
 ```lean
-Ledger.Spec.plan (look : LeanKV.Spec.Bytes → Option Nat) : Ledger.Spec.LCmd LeanKV.Spec.Bytes → Ledger.Spec.Plan
+def plan (look : Bytes → Option Nat) : LCmd Bytes → Plan
+  | .openAccount n =>
+    if !validName n then .refuse .badName
+    else match look n with
+      | some _ => .refuse .accountExists
+      | none => .write [(n, 0)] .ok
+  | .deposit n a =>
+    if !validName n then .refuse .badName
+    else if !validAmount a then .refuse .badAmount
+    else match look n with
+      | none => .refuse (.unknownAccount n)
+      | some b => if b + a ≤ maxBalance then .write [(n, b + a)] (.balance (b + a))
+                  else .refuse .balanceLimit
+  | .withdraw n a =>
+    if !validName n then .refuse .badName
+    else if !validAmount a then .refuse .badAmount
+    else match look n with
+      | none => .refuse (.unknownAccount n)
+      | some b => if a ≤ b then .write [(n, b - a)] (.balance (b - a))
+                  else .refuse .insufficientFunds
+  | .transfer f t a =>
+    if !(validName f && validName t) then .refuse .badName
+    else if f = t then .refuse .sameAccount
+    else if !validAmount a then .refuse .badAmount
+    else match look f, look t with
+      | none, _ => .refuse (.unknownAccount f)
+      | some _, none => .refuse (.unknownAccount t)
+      | some bf, some bt =>
+        if a ≤ bf then
+          if bt + a ≤ maxBalance then .write [(f, bf - a), (t, bt + a)] .ok
+          else .refuse .balanceLimit
+        else .refuse .insufficientFunds
+  | .balance n =>
+    if !validName n then .refuse .badName
+    else match look n with
+      | none => .refuse (.unknownAccount n)
+      | some b => .answer (.balance b)
+  | .accounts => .listAll
+  | .total => .sumAll
 ```
 
 ### `Ledger.Spec.LState.setAll`
@@ -357,7 +461,8 @@ Ledger.Spec.plan (look : LeanKV.Spec.Bytes → Option Nat) : Ledger.Spec.LCmd Le
 Apply a list of balance settings, in order.
 
 ```lean
-Ledger.Spec.LState.setAll (s : Ledger.Spec.LState) (ups : List (LeanKV.Spec.Bytes × Nat)) : Ledger.Spec.LState
+def LState.setAll (s : LState) (ups : List (Bytes × Nat)) : LState :=
+  ups.foldl (fun s p => s.set p.1 p.2) s
 ```
 
 ### `Ledger.Spec.cstep`
@@ -366,8 +471,13 @@ The reference meaning of one command: the new ledger and the answer. A refused
 command changes nothing and answers `ERR`; a write applies all of its settings at once.
 
 ```lean
-Ledger.Spec.cstep (s : Ledger.Spec.LState) (c : Ledger.Spec.LCmd LeanKV.Spec.Bytes) :
-  Ledger.Spec.LState × Ledger.Spec.LResp
+def cstep (s : LState) (c : LCmd Bytes) : LState × LResp :=
+  match plan s.bal c with
+  | .refuse e => (s, .err e)
+  | .answer r => (s, r)
+  | .write ups r => (s.setAll ups, r)
+  | .listAll => (s, .accounts s)
+  | .sumAll => (s, .total s.total)
 ```
 
 ### `Ledger.Spec.lrun`
@@ -376,8 +486,12 @@ Run commands one after another from ledger `s`: the final ledger and every answe
 in order.
 
 ```lean
-Ledger.Spec.lrun (s : Ledger.Spec.LState) :
-  List (Ledger.Spec.LCmd LeanKV.Spec.Bytes) → Ledger.Spec.LState × List Ledger.Spec.LResp
+def lrun (s : LState) : List (LCmd Bytes) → LState × List LResp
+  | [] => (s, [])
+  | c :: cs =>
+    let (s', r) := cstep s c
+    let (s'', rs) := lrun s' cs
+    (s'', r :: rs)
 ```
 
 ### `Ledger.Spec.u64le`
@@ -385,7 +499,10 @@ Ledger.Spec.lrun (s : Ledger.Spec.LState) :
 A balance stored as 8 bytes, least significant first.
 
 ```lean
-Ledger.Spec.u64le (v : Nat) : LeanKV.Spec.Bytes
+def u64le (v : Nat) : Bytes :=
+  [(v % 256).toUInt8, (v / 256 % 256).toUInt8, (v / 256 ^ 2 % 256).toUInt8,
+   (v / 256 ^ 3 % 256).toUInt8, (v / 256 ^ 4 % 256).toUInt8, (v / 256 ^ 5 % 256).toUInt8,
+   (v / 256 ^ 6 % 256).toUInt8, (v / 256 ^ 7 % 256).toUInt8]
 ```
 
 ### `Ledger.Spec.decodeU64`
@@ -393,7 +510,9 @@ Ledger.Spec.u64le (v : Nat) : LeanKV.Spec.Bytes
 Read a little-endian number (least significant byte first).
 
 ```lean
-Ledger.Spec.decodeU64 : LeanKV.Spec.Bytes → Nat
+def decodeU64 : Bytes → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * decodeU64 bs
 ```
 
 ### `Ledger.Spec.decodeBal`
@@ -401,7 +520,7 @@ Ledger.Spec.decodeU64 : LeanKV.Spec.Bytes → Nat
 Read a stored balance: the number in its first 8 bytes, least significant first.
 
 ```lean
-Ledger.Spec.decodeBal (v : LeanKV.Spec.Bytes) : Nat
+def decodeBal (v : Bytes) : Nat := decodeU64 (v.take 8)
 ```
 
 ### `Ledger.Spec.dec`
@@ -410,7 +529,7 @@ The ledger a LeanKV store stands for: one account per key, with the stored balan
 in the store's (ascending) key order.
 
 ```lean
-Ledger.Spec.dec (st : LeanKV.Spec.Store) : Ledger.Spec.LState
+def dec (st : Store) : LState := st.map (fun p => (p.1, decodeBal p.2))
 ```
 
 ### `Ledger.Spec.balOf`
@@ -418,7 +537,7 @@ Ledger.Spec.dec (st : LeanKV.Spec.Store) : Ledger.Spec.LState
 The balance of account `n` in a LeanKV store, or nothing if the key is absent.
 
 ```lean
-Ledger.Spec.balOf (st : LeanKV.Spec.Store) (n : LeanKV.Spec.Bytes) : Option Nat
+def balOf (st : Store) (n : Bytes) : Option Nat := (st.lookup n).map decodeBal
 ```
 
 ### `Ledger.Spec.writeCmd`
@@ -427,7 +546,10 @@ The LeanKV command that sets the listed accounts' balances: a single `put` for o
 account, and one atomic `batch` of puts otherwise (a transfer's two accounts).
 
 ```lean
-Ledger.Spec.writeCmd : List (LeanKV.Spec.Bytes × Nat) → LeanKV.Spec.Cmd LeanKV.Spec.Bytes
+def writeCmd : List (Bytes × Nat) → Cmd Bytes
+  | [] => .batch []
+  | [p] => .put p.1 (u64le p.2)
+  | p :: q :: r => .batch ((p :: q :: r).map (fun x => .put x.1 (u64le x.2)))
 ```
 
 ### `Ledger.Spec.readNothing`
@@ -435,7 +557,7 @@ Ledger.Spec.writeCmd : List (LeanKV.Spec.Bytes × Nat) → LeanKV.Spec.Cmd LeanK
 The LeanKV read used for commands that change nothing: an empty scan.
 
 ```lean
-Ledger.Spec.readNothing : LeanKV.Spec.Cmd LeanKV.Spec.Bytes
+def readNothing : Cmd Bytes := .scan [] .unbounded 0
 ```
 
 ### `Ledger.Spec.pickWith`
@@ -444,8 +566,10 @@ Translate a command into one LeanKV command, given a balance lookup: a write pla
 becomes `writeCmd`, everything else becomes a read that changes nothing.
 
 ```lean
-Ledger.Spec.pickWith (look : LeanKV.Spec.Bytes → Option Nat) (c : Ledger.Spec.LCmd LeanKV.Spec.Bytes) :
-  LeanKV.Spec.Cmd LeanKV.Spec.Bytes
+def pickWith (look : Bytes → Option Nat) (c : LCmd Bytes) : Cmd Bytes :=
+  match plan look c with
+  | .write ups _ => writeCmd ups
+  | _ => readNothing
 ```
 
 ### `Ledger.Spec.pickRef`
@@ -454,8 +578,7 @@ The reference translation of a command into exactly one LeanKV command on store
 `st`, deciding from the balances stored in `st`.
 
 ```lean
-Ledger.Spec.pickRef (st : LeanKV.Spec.Store) (c : Ledger.Spec.LCmd LeanKV.Spec.Bytes) :
-  LeanKV.Spec.Cmd LeanKV.Spec.Bytes
+def pickRef (st : Store) (c : LCmd Bytes) : Cmd Bytes := pickWith (balOf st) c
 ```
 
 ### `Ledger.Spec.kvRun`
@@ -463,7 +586,9 @@ Ledger.Spec.pickRef (st : LeanKV.Spec.Store) (c : Ledger.Spec.LCmd LeanKV.Spec.B
 Run Ledger commands through LeanKV from store `st`, each as its `pickRef` command.
 
 ```lean
-Ledger.Spec.kvRun (st : LeanKV.Spec.Store) : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes) → LeanKV.Spec.Store
+def kvRun (st : Store) : List (LCmd Bytes) → Store
+  | [] => st
+  | c :: cs => kvRun (step st (pickRef st c)).1 cs
 ```
 
 ### `Ledger.Spec.decodeU64_lt`
@@ -655,7 +780,14 @@ Ledger.Spec.kvRun_refines (cs : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes)) {st :
 The account names a command mentions (none for `accounts` and `total`).
 
 ```lean
-Ledger.Spec.LCmd.names : Ledger.Spec.LCmd LeanKV.Spec.Bytes → List LeanKV.Spec.Bytes
+def LCmd.names : LCmd Bytes → List Bytes
+  | .openAccount n => [n]
+  | .deposit n _ => [n]
+  | .withdraw n _ => [n]
+  | .transfer f t _ => [f, t]
+  | .balance n => [n]
+  | .accounts => []
+  | .total => []
 ```
 
 ### `Ledger.Spec.LState.Good`
@@ -664,7 +796,9 @@ A good ledger: names strictly ascending (so each name appears once, R1), every n
 valid (R2), and every balance at most `maxBalance` (R3, R12).
 
 ```lean
-Ledger.Spec.LState.Good (s : Ledger.Spec.LState) : Prop
+def LState.Good (s : LState) : Prop :=
+  s.Pairwise (fun a b => bytesLt a.1 b.1 = true) ∧
+    ∀ p ∈ s, validName p.1 = true ∧ p.2 ≤ maxBalance
 ```
 
 ### `Ledger.Spec.flowIn`
@@ -672,7 +806,9 @@ Ledger.Spec.LState.Good (s : Ledger.Spec.LState) : Prop
 Money that entered the ledger in one step: the amount of a successful deposit, else 0.
 
 ```lean
-Ledger.Spec.flowIn : Ledger.Spec.LCmd LeanKV.Spec.Bytes → Ledger.Spec.LResp → Nat
+def flowIn : LCmd Bytes → LResp → Nat
+  | .deposit _ a, .balance _ => a
+  | _, _ => 0
 ```
 
 ### `Ledger.Spec.flowOut`
@@ -680,7 +816,9 @@ Ledger.Spec.flowIn : Ledger.Spec.LCmd LeanKV.Spec.Bytes → Ledger.Spec.LResp �
 Money that left the ledger in one step: the amount of a successful withdrawal, else 0.
 
 ```lean
-Ledger.Spec.flowOut : Ledger.Spec.LCmd LeanKV.Spec.Bytes → Ledger.Spec.LResp → Nat
+def flowOut : LCmd Bytes → LResp → Nat
+  | .withdraw _ a, .balance _ => a
+  | _, _ => 0
 ```
 
 ### `Ledger.Spec.inflow`
@@ -688,7 +826,8 @@ Ledger.Spec.flowOut : Ledger.Spec.LCmd LeanKV.Spec.Bytes → Ledger.Spec.LResp �
 Total money deposited by successful deposits in a run (commands paired with answers).
 
 ```lean
-Ledger.Spec.inflow (cs : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes)) (rs : List Ledger.Spec.LResp) : Nat
+def inflow (cs : List (LCmd Bytes)) (rs : List LResp) : Nat :=
+  ((cs.zip rs).map (fun x => flowIn x.1 x.2)).sum
 ```
 
 ### `Ledger.Spec.outflow`
@@ -696,7 +835,8 @@ Ledger.Spec.inflow (cs : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes)) (rs : List L
 Total money withdrawn by successful withdrawals in a run (commands paired with answers).
 
 ```lean
-Ledger.Spec.outflow (cs : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes)) (rs : List Ledger.Spec.LResp) : Nat
+def outflow (cs : List (LCmd Bytes)) (rs : List LResp) : Nat :=
+  ((cs.zip rs).map (fun x => flowOut x.1 x.2)).sum
 ```
 
 ### `Ledger.Spec.bal_cons`
@@ -1106,7 +1246,7 @@ Ledger.Spec.reachable_total (cs : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes)) :
 The bytes of a text (ASCII names in the examples).
 
 ```lean
-Ledger.Spec.nm (s : String) : LeanKV.Spec.Bytes
+def nm (s : String) : Bytes := s.toUTF8.toList
 ```
 
 ### `Ledger.Spec.exampleScript`
@@ -1114,7 +1254,13 @@ Ledger.Spec.nm (s : String) : LeanKV.Spec.Bytes
 The 18-step example script of REQUIREMENTS.md §3.
 
 ```lean
-Ledger.Spec.exampleScript : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes)
+def exampleScript : List (LCmd Bytes) :=
+  [.openAccount (nm "alice"), .openAccount (nm "alice"), .openAccount (nm "bob"),
+   .deposit (nm "alice") 1000, .transfer (nm "alice") (nm "bob") 300, .balance (nm "alice"),
+   .balance (nm "bob"), .transfer (nm "bob") (nm "alice") 301, .transfer (nm "alice") (nm "carol") 1,
+   .transfer (nm "alice") (nm "bob") 0, .transfer (nm "alice") (nm "alice") 5, .withdraw (nm "bob") 300,
+   .withdraw (nm "bob") 1, .deposit (nm "carol") 5, .openAccount (nm "bad/name"),
+   .deposit (nm "alice") 9223372036854775807, .accounts, .total]
 ```
 
 ### `Ledger.Spec.exampleAnswers`
@@ -1122,8 +1268,1129 @@ Ledger.Spec.exampleScript : List (Ledger.Spec.LCmd LeanKV.Spec.Bytes)
 The answers REQUIREMENTS.md §3 expects for the example script, in order.
 
 ```lean
-Ledger.Spec.exampleAnswers : List Ledger.Spec.LResp
+def exampleAnswers : List LResp :=
+  [.ok, .err .accountExists, .ok, .balance 1000, .ok, .balance 700, .balance 300,
+   .err .insufficientFunds, .err (.unknownAccount (nm "carol")), .err .badAmount, .err .sameAccount,
+   .balance 0, .err .insufficientFunds, .err (.unknownAccount (nm "carol")), .err .badName,
+   .err .balanceLimit, .accounts [(nm "alice", 700), (nm "bob", 0)], .total 700]
 ```
 
 ---
 Theorems proven: 46. Obligations for the implementation: 1. Holes: 1.
+
+## Executable examples (`#guard`, checked at build time)
+
+### `Ledger/Spec/Properties.lean`
+
+```lean
+#guard (lrun [] exampleScript).2 == exampleAnswers
+-- Error order (§3): the first applicable error is reported.
+#guard (cstep [] (.transfer (nm "x") (nm "x") 0)).2 == .err .sameAccount
+#guard (cstep [] (.transfer (nm "x") (nm "y") 0)).2 == .err .badAmount
+#guard (cstep [] (.transfer (nm "x") (nm "y") 5)).2 == .err (.unknownAccount (nm "x"))
+#guard (cstep [(nm "x", 9)] (.transfer (nm "x") (nm "y") 5)).2 == .err (.unknownAccount (nm "y"))
+#guard (cstep [(nm "x", 4), (nm "y", 0)] (.transfer (nm "x") (nm "y") 5)).2 == .err .insufficientFunds
+#guard (cstep [(nm "x", 9), (nm "y", maxBalance)] (.transfer (nm "x") (nm "y") 5)).2 == .err .balanceLimit
+#guard (cstep [] (.deposit (nm "") 5)).2 == .err .badName
+#guard (cstep [] (.deposit (nm "x") (maxBalance + 1))).2 == .err .badAmount
+-- Limits: names of 64 and 65 bytes; amounts 1 and MAX.
+#guard (cstep [] (.openAccount (List.replicate 64 0x61))).2 == .ok
+#guard (cstep [] (.openAccount (List.replicate 65 0x61))).2 == .err .badName
+#guard (cstep [(nm "x", 0)] (.deposit (nm "x") maxBalance)).2 == .balance maxBalance
+#guard (cstep [(nm "x", 0)] (.deposit (nm "x") 1)).2 == .balance 1
+-- Names are case-sensitive and ordered bytewise ("B" < "a").
+#guard (lrun [] [.openAccount (nm "a"), .openAccount (nm "B"), .openAccount (nm "A"), .accounts]).2.getLast? ==
+  some (.accounts [(nm "A", 0), (nm "B", 0), (nm "a", 0)])
+-- The stored layout: the example run through LeanKV decodes to the model's ledger.
+#guard dec (kvRun [] exampleScript) == (lrun [] exampleScript).1
+```
+
+## Spec critic (wrong implementations and models the spec must reject)
+
+### `Critic.lean`
+
+```lean
+-- The honest translation refines the model on every case …
+#guard stores.all fun st => probeCmds.all fun c => refinesOn .honest st c
+-- … and every planted bug is caught.
+#guard caught .debitOnly
+#guard caught .overdraft
+#guard caught .noLimit
+#guard caught .reopen
+#guard caught .bigEndian
+#guard caught .selfTransfer
+-- The honest model satisfies the statements on every case …
+#guard goodStates.all fun s => probeCmds.all fun c => statementsHold .honest s c
+-- … and every planted model bug violates one of them.
+#guard mCaught .creditPlusOne
+#guard mCaught .overdraftWithdraw
+#guard mCaught .refuseButWrite
+#guard mCaught .touchOther
+#guard (lrun [] exampleScript).1.total + outflow exampleScript (lrun [] exampleScript).2 ==
+  inflow exampleScript (lrun [] exampleScript).2
+#guard inflow exampleScript (lrun [] exampleScript).2 == 1000
+#guard outflow exampleScript (lrun [] exampleScript).2 == 300
+```
+
+## The frozen files in full
+
+What the sign-off covers, word for word. Anything the lists above leave out (private definitions, instances, notation) is here.
+
+### `Ledger/Spec.lean` (all of it)
+
+`````lean
+import Ledger.Spec.Model
+import Ledger.Spec.Properties
+import Ledger.Spec.Contract
+import MakeItLean.Gates
+
+/-! Ledger spec gates (MakeItLean). -/
+#assert_english_docs Ledger.Spec
+#assert_holes_only_in_theorems Ledger.Spec
+#assert_spec_axioms Ledger.Spec
+`````
+
+### `Ledger/Spec/Model.lean` (all of it)
+
+`````lean
+import LeanKVSol.Base.Properties
+
+/-!
+# Ledger spec: reference model and storage layout
+
+A bank ledger of named accounts with balances in whole cents (REQUIREMENTS.md R1–R10b).
+
+* **Reference model.** The state is the list of accounts with their balances, in ascending name
+  order. Every command that names accounts is decided by one function, `plan`, which sees the
+  ledger only through a balance lookup. `cstep` is the meaning of one command.
+* **Storage layout** (R14–R17, §6). The ledger lives in the LeanKV store: key = the account name,
+  value = the balance as 8 bytes, least significant first. `dec` says which ledger a store stands
+  for, and `pickRef` turns each command into exactly one LeanKV command.
+* **Stage 2 theorems.** The balance codec round-trips, and `pickRef_refines`: on every store,
+  running the chosen LeanKV command changes the decoded ledger exactly as `cstep` does.
+-/
+
+namespace Ledger.Spec
+open LeanKV.Spec
+
+/-! ## Names, amounts, limits (R2–R4) -/
+
+/-- English: The largest balance an account may hold, and the largest amount: 2⁶³ − 1 =
+9,223,372,036,854,775,807 cents (R3, R4). -/
+def maxBalance : Nat := 2 ^ 63 - 1
+
+/-- English: A byte allowed in an account name: an ASCII digit `0`–`9`, upper-case letter `A`–`Z`,
+lower-case letter `a`–`z`, or one of `-`, `_`, `.` (R2). -/
+def nameByte (b : UInt8) : Bool :=
+  (0x30 ≤ b && b ≤ 0x39) || (0x41 ≤ b && b ≤ 0x5A) || (0x61 ≤ b && b ≤ 0x7A) ||
+    b == 0x2D || b == 0x5F || b == 0x2E
+
+/-- English: An account name is valid when it is 1 to 64 bytes long and every byte is allowed
+(R2). Names are compared byte for byte, so they are case-sensitive. -/
+def validName (n : Bytes) : Bool := 1 ≤ n.length && n.length ≤ 64 && n.all nameByte
+
+/-- English: An amount is valid when it is at least 1 cent and at most `maxBalance` (R4). -/
+def validAmount (a : Nat) : Bool := 1 ≤ a && a ≤ maxBalance
+
+/-! ## Commands and answers (R6–R10b) -/
+
+/-- English: A Ledger command, generic in the byte-string type of account names (spec: lists;
+implementation: arrays). Amounts are whole cents. -/
+inductive LCmd (β : Type) where
+  /-- English: `open NAME`: create account NAME with balance 0 (R6). -/
+  | openAccount (n : β)
+  /-- English: `deposit NAME AMOUNT`: add AMOUNT to NAME's balance (R7). -/
+  | deposit (n : β) (a : Nat)
+  /-- English: `withdraw NAME AMOUNT`: subtract AMOUNT from NAME's balance (R8). -/
+  | withdraw (n : β) (a : Nat)
+  /-- English: `transfer FROM TO AMOUNT`: move AMOUNT from account FROM to account TO (R9). -/
+  | transfer (src dst : β) (a : Nat)
+  /-- English: `balance NAME`: answer NAME's balance (R10). -/
+  | balance (n : β)
+  /-- English: `accounts`: answer every account and its balance, in name order (R10a). -/
+  | accounts
+  /-- English: `total`: answer the sum of all balances (R10b). -/
+  | total
+  deriving Repr, DecidableEq
+
+/-- English: Change the byte-string representation of the names inside a command. -/
+def LCmd.map {β γ : Type} (f : β → γ) : LCmd β → LCmd γ
+  | .openAccount n => .openAccount (f n)
+  | .deposit n a => .deposit (f n) a
+  | .withdraw n a => .withdraw (f n) a
+  | .transfer s d a => .transfer (f s) (f d) a
+  | .balance n => .balance (f n)
+  | .accounts => .accounts
+  | .total => .total
+
+/-- English: Why a command was refused (§3). A refused command changes nothing. -/
+inductive LErr where
+  /-- English: `BAD_NAME`: a name is not 1–64 allowed bytes (R2). -/
+  | badName
+  /-- English: `BAD_AMOUNT`: the amount is 0 or more than `maxBalance` (R4). -/
+  | badAmount
+  /-- English: `ACCOUNT_EXISTS`: `open` of a name that already has an account (R6). -/
+  | accountExists
+  /-- English: `UNKNOWN_ACCOUNT n`: there is no account named `n`. -/
+  | unknownAccount (n : Bytes)
+  /-- English: `INSUFFICIENT_FUNDS`: the balance is smaller than the amount taken out (R8, R9). -/
+  | insufficientFunds
+  /-- English: `BALANCE_LIMIT`: the new balance would exceed `maxBalance` (R7, R9). -/
+  | balanceLimit
+  /-- English: `SAME_ACCOUNT`: a transfer from an account to itself (R9, D4). -/
+  | sameAccount
+  deriving Repr, DecidableEq
+
+/-- English: The answer to a command. -/
+inductive LResp where
+  /-- English: `OK`: `open` or `transfer` succeeded. -/
+  | ok
+  /-- English: `BALANCE b`: an account's balance (after `deposit`/`withdraw`: the new one). -/
+  | balance (b : Nat)
+  /-- English: `ACCOUNTS …`: every account and its balance, in ascending name order. -/
+  | accounts (l : List (Bytes × Nat))
+  /-- English: `TOTAL t`: the sum of all balances. -/
+  | total (t : Nat)
+  /-- English: `ERR e`: the command was refused for reason `e` and changed nothing. -/
+  | err (e : LErr)
+  deriving Repr, DecidableEq
+
+/-! ## The reference state -/
+
+/-- English: The reference state: every account with its balance, as (name, balance) pairs in
+ascending name order (bytewise, as LeanKV orders keys). The empty list is the new ledger. -/
+abbrev LState := List (Bytes × Nat)
+
+/-- English: The balance of account `n`, or nothing if there is no such account. -/
+def LState.bal (s : LState) (n : Bytes) : Option Nat :=
+  (s.find? (fun p => p.1 == n)).map Prod.snd
+
+/-- English: Set account `n`'s balance to `v`, creating the account if it is missing, and keeping
+the list in name order. (The same walk as LeanKV's `Store.insert`.) -/
+def LState.set : LState → Bytes → Nat → LState
+  | [], k, v => [(k, v)]
+  | (k', v') :: rest, k, v =>
+    if bytesLt k k' then (k, v) :: (k', v') :: rest
+    else if k == k' then (k, v) :: rest
+    else (k', v') :: LState.set rest k v
+
+/-- English: The total money in the ledger: the sum of all balances (R5). -/
+def LState.total (s : LState) : Nat := (s.map Prod.snd).sum
+
+/-! ## The decision for one command -/
+
+/-- English: What a command does, decided from balance lookups alone. -/
+inductive Plan where
+  /-- English: Refuse with this reason; nothing changes. -/
+  | refuse (e : LErr)
+  /-- English: Answer this, changing nothing. -/
+  | answer (r : LResp)
+  /-- English: Set each listed account to the listed balance, in order, then answer `r`. -/
+  | write (ups : List (Bytes × Nat)) (r : LResp)
+  /-- English: Answer the list of all accounts (`accounts`); nothing changes. -/
+  | listAll
+  /-- English: Answer the total of all balances (`total`); nothing changes. -/
+  | sumAll
+
+/-- English: The rules of §3, with errors checked in the order the table lists them. `look n` is
+the balance of account `n`, or nothing if there is no such account.
+* `open n`: bad name; account exists; otherwise create `n` with 0 and answer OK.
+* `deposit n a`: bad name; bad amount; unknown account; new balance over the maximum; otherwise
+  set the new balance and answer it.
+* `withdraw n a`: bad name; bad amount; unknown account; balance below `a`; otherwise set the new
+  balance and answer it.
+* `transfer f t a`: bad name (either); same account; bad amount; unknown `f`; unknown `t`; `f`'s
+  balance below `a`; `t`'s new balance over the maximum; otherwise set both balances in one step
+  and answer OK.
+* `balance n`: bad name; unknown account; otherwise answer the balance.
+* `accounts`, `total`: answer from the whole ledger. -/
+def plan (look : Bytes → Option Nat) : LCmd Bytes → Plan
+  | .openAccount n =>
+    if !validName n then .refuse .badName
+    else match look n with
+      | some _ => .refuse .accountExists
+      | none => .write [(n, 0)] .ok
+  | .deposit n a =>
+    if !validName n then .refuse .badName
+    else if !validAmount a then .refuse .badAmount
+    else match look n with
+      | none => .refuse (.unknownAccount n)
+      | some b => if b + a ≤ maxBalance then .write [(n, b + a)] (.balance (b + a))
+                  else .refuse .balanceLimit
+  | .withdraw n a =>
+    if !validName n then .refuse .badName
+    else if !validAmount a then .refuse .badAmount
+    else match look n with
+      | none => .refuse (.unknownAccount n)
+      | some b => if a ≤ b then .write [(n, b - a)] (.balance (b - a))
+                  else .refuse .insufficientFunds
+  | .transfer f t a =>
+    if !(validName f && validName t) then .refuse .badName
+    else if f = t then .refuse .sameAccount
+    else if !validAmount a then .refuse .badAmount
+    else match look f, look t with
+      | none, _ => .refuse (.unknownAccount f)
+      | some _, none => .refuse (.unknownAccount t)
+      | some bf, some bt =>
+        if a ≤ bf then
+          if bt + a ≤ maxBalance then .write [(f, bf - a), (t, bt + a)] .ok
+          else .refuse .balanceLimit
+        else .refuse .insufficientFunds
+  | .balance n =>
+    if !validName n then .refuse .badName
+    else match look n with
+      | none => .refuse (.unknownAccount n)
+      | some b => .answer (.balance b)
+  | .accounts => .listAll
+  | .total => .sumAll
+
+/-- English: Apply a list of balance settings, in order. -/
+def LState.setAll (s : LState) (ups : List (Bytes × Nat)) : LState :=
+  ups.foldl (fun s p => s.set p.1 p.2) s
+
+/-- English: The reference meaning of one command: the new ledger and the answer. A refused
+command changes nothing and answers `ERR`; a write applies all of its settings at once. -/
+def cstep (s : LState) (c : LCmd Bytes) : LState × LResp :=
+  match plan s.bal c with
+  | .refuse e => (s, .err e)
+  | .answer r => (s, r)
+  | .write ups r => (s.setAll ups, r)
+  | .listAll => (s, .accounts s)
+  | .sumAll => (s, .total s.total)
+
+/-- English: Run commands one after another from ledger `s`: the final ledger and every answer,
+in order. -/
+def lrun (s : LState) : List (LCmd Bytes) → LState × List LResp
+  | [] => (s, [])
+  | c :: cs =>
+    let (s', r) := cstep s c
+    let (s'', rs) := lrun s' cs
+    (s'', r :: rs)
+
+/-! ## Storage layout in LeanKV (§6) -/
+
+/-- English: A balance stored as 8 bytes, least significant first. -/
+def u64le (v : Nat) : Bytes :=
+  [(v % 256).toUInt8, (v / 256 % 256).toUInt8, (v / 256 ^ 2 % 256).toUInt8,
+   (v / 256 ^ 3 % 256).toUInt8, (v / 256 ^ 4 % 256).toUInt8, (v / 256 ^ 5 % 256).toUInt8,
+   (v / 256 ^ 6 % 256).toUInt8, (v / 256 ^ 7 % 256).toUInt8]
+
+/-- English: Read a little-endian number (least significant byte first). -/
+def decodeU64 : Bytes → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * decodeU64 bs
+
+/-- English: Read a stored balance: the number in its first 8 bytes, least significant first. -/
+def decodeBal (v : Bytes) : Nat := decodeU64 (v.take 8)
+
+/-- English: The ledger a LeanKV store stands for: one account per key, with the stored balance,
+in the store's (ascending) key order. -/
+def dec (st : Store) : LState := st.map (fun p => (p.1, decodeBal p.2))
+
+/-- English: The balance of account `n` in a LeanKV store, or nothing if the key is absent. -/
+def balOf (st : Store) (n : Bytes) : Option Nat := (st.lookup n).map decodeBal
+
+/-- English: The LeanKV command that sets the listed accounts' balances: a single `put` for one
+account, and one atomic `batch` of puts otherwise (a transfer's two accounts). -/
+def writeCmd : List (Bytes × Nat) → Cmd Bytes
+  | [] => .batch []
+  | [p] => .put p.1 (u64le p.2)
+  | p :: q :: r => .batch ((p :: q :: r).map (fun x => .put x.1 (u64le x.2)))
+
+/-- English: The LeanKV read used for commands that change nothing: an empty scan. -/
+def readNothing : Cmd Bytes := .scan [] .unbounded 0
+
+/-- English: Translate a command into one LeanKV command, given a balance lookup: a write plan
+becomes `writeCmd`, everything else becomes a read that changes nothing. -/
+def pickWith (look : Bytes → Option Nat) (c : LCmd Bytes) : Cmd Bytes :=
+  match plan look c with
+  | .write ups _ => writeCmd ups
+  | _ => readNothing
+
+/-- English: The reference translation of a command into exactly one LeanKV command on store
+`st`, deciding from the balances stored in `st`. -/
+def pickRef (st : Store) (c : LCmd Bytes) : Cmd Bytes := pickWith (balOf st) c
+
+/-- English: Run Ledger commands through LeanKV from store `st`, each as its `pickRef` command. -/
+def kvRun (st : Store) : List (LCmd Bytes) → Store
+  | [] => st
+  | c :: cs => kvRun (step st (pickRef st c)).1 cs
+
+/-! ## Spec validation (Stage 2): the layout and translation mean what the model says -/
+
+/-- English: A number read from a list of `l` bytes is below 256 to the power `l`. -/
+theorem decodeU64_lt (l : Bytes) : decodeU64 l < 256 ^ l.length := by
+  induction l with
+  | nil => simp [decodeU64]
+  | cons b bs ih =>
+    simp only [decodeU64, List.length_cons, Nat.pow_succ]
+    have := b.toNat_lt
+    have : 256 * decodeU64 bs + 256 ≤ 256 * 256 ^ bs.length := by
+      have := Nat.mul_le_mul_left 256 (Nat.succ_le_of_lt ih); omega
+    omega
+
+/-- English: Every stored balance reads back as a number below 2⁶⁴. -/
+theorem decodeBal_lt (v : Bytes) : decodeBal v < 2 ^ 64 := by
+  have h := decodeU64_lt (v.take 8)
+  have hl : (v.take 8).length ≤ 8 := by simp [List.length_take]; omega
+  have : 256 ^ (v.take 8).length ≤ 256 ^ 8 := Nat.pow_le_pow_right (by decide) hl
+  unfold decodeBal; omega
+
+/-- English: Reading back a stored balance gives the balance, for every balance below 2⁶⁴. -/
+theorem decodeBal_u64le {v : Nat} (h : v < 2 ^ 64) : decodeBal (u64le v) = v := by
+  simp only [decodeBal, u64le, List.take, decodeU64, UInt8.toNat_ofNat', Nat.toUInt8]
+  simp
+  omega
+
+/-- English: A stored balance is exactly 8 bytes long. -/
+theorem u64le_length (v : Nat) : (u64le v).length = 8 := rfl
+
+/-- English: A valid name is a valid LeanKV key. -/
+theorem validName_validKey {n : Bytes} (h : validName n = true) : validKey n = true := by
+  simp only [validName, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [validKey, Bool.and_eq_true, decide_eq_true_eq]
+  simp only [maxKeyLen]; omega
+
+/-- English: A stored balance is a valid LeanKV value. -/
+theorem validValue_u64le (v : Nat) : validValue (u64le v) = true := by
+  simp [validValue, u64le, maxValueLen]
+
+/-- English: Looking up an account in the decoded ledger is looking up its key in the store. -/
+theorem bal_dec (st : Store) (n : Bytes) : (dec st).bal n = balOf st n := by
+  induction st with
+  | nil => simp [dec, LState.bal, balOf, Store.lookup]
+  | cons q rest ih =>
+    obtain ⟨k, v⟩ := q
+    by_cases hk : k = n
+    · subst hk; simp [dec, LState.bal, balOf, lookup_cons]
+    · have e : (dec ((k, v) :: rest)).bal n = (dec rest).bal n := by
+        simp [dec, LState.bal, hk]
+      rw [e, ih]; simp [balOf, lookup_cons, hk]
+
+/-- English: Decoding a store after a LeanKV insert is setting the balance in the decoded ledger. -/
+theorem dec_insert (st : Store) (k v : Bytes) :
+    dec (st.insert k v) = (dec st).set k (decodeBal v) := by
+  induction st with
+  | nil => simp [dec, Store.insert, LState.set]
+  | cons q rest ih =>
+    obtain ⟨k', v'⟩ := q
+    simp only [Store.insert, LState.set, dec, List.map_cons] at ih ⊢
+    by_cases h1 : bytesLt k k' = true
+    · simp [h1]
+    · by_cases h2 : (k == k') = true
+      · simp [h1, h2]
+      · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, List.map_cons, ih]
+
+/-- English: **The successful writes, exactly.** A command makes a write plan only in these four
+cases, and then sets exactly these balances and gives exactly this answer:
+* `open n` with a valid name and no account `n`: set `n` to 0, answer OK;
+* `deposit n a` with a valid name and amount, account `n` holding `b`, and `b + a ≤ maxBalance`:
+  set `n` to `b + a`, answer that balance;
+* `withdraw n a` with a valid name and amount, account `n` holding `b ≥ a`: set `n` to `b − a`,
+  answer that balance;
+* `transfer f t a` with two valid, different names, a valid amount, `f` holding `bf ≥ a` and `t`
+  holding `bt` with `bt + a ≤ maxBalance`: set `f` to `bf − a` and `t` to `bt + a`, answer OK. -/
+theorem plan_write_cases {look : Bytes → Option Nat} {c : LCmd Bytes} {ups : List (Bytes × Nat)}
+    {r : LResp} (h : plan look c = .write ups r) :
+    (∃ n, c = .openAccount n ∧ validName n = true ∧ look n = none ∧ ups = [(n, 0)] ∧ r = .ok) ∨
+    (∃ n a b, c = .deposit n a ∧ validName n = true ∧ validAmount a = true ∧ look n = some b ∧
+      b + a ≤ maxBalance ∧ ups = [(n, b + a)] ∧ r = .balance (b + a)) ∨
+    (∃ n a b, c = .withdraw n a ∧ validName n = true ∧ validAmount a = true ∧ look n = some b ∧
+      a ≤ b ∧ ups = [(n, b - a)] ∧ r = .balance (b - a)) ∨
+    (∃ f t a bf bt, c = .transfer f t a ∧ validName f = true ∧ validName t = true ∧ f ≠ t ∧
+      validAmount a = true ∧ look f = some bf ∧ look t = some bt ∧ a ≤ bf ∧
+      bt + a ≤ maxBalance ∧ ups = [(f, bf - a), (t, bt + a)] ∧ r = .ok) := by
+  cases c with
+  | openAccount n =>
+    simp only [plan] at h
+    split at h
+    · cases h
+    · rename_i h1
+      split at h
+      · cases h
+      · rename_i hn; cases h
+        exact .inl ⟨n, rfl, by simpa using h1, hn, rfl, rfl⟩
+  | deposit n a =>
+    simp only [plan] at h
+    split at h
+    · cases h
+    · rename_i h1
+      split at h
+      · cases h
+      · rename_i h2
+        split at h
+        · cases h
+        · rename_i b hb
+          split at h
+          · rename_i h3; cases h
+            exact .inr (.inl ⟨n, a, b, rfl, by simpa using h1, by simpa using h2, hb, h3, rfl, rfl⟩)
+          · cases h
+  | withdraw n a =>
+    simp only [plan] at h
+    split at h
+    · cases h
+    · rename_i h1
+      split at h
+      · cases h
+      · rename_i h2
+        split at h
+        · cases h
+        · rename_i b hb
+          split at h
+          · rename_i h3; cases h
+            exact .inr (.inr (.inl ⟨n, a, b, rfl, by simpa using h1, by simpa using h2, hb, h3,
+              rfl, rfl⟩))
+          · cases h
+  | transfer f t a =>
+    simp only [plan] at h
+    split at h
+    · cases h
+    · rename_i h1
+      split at h
+      · cases h
+      · rename_i hft
+        split at h
+        · cases h
+        · rename_i h2
+          split at h
+          · cases h
+          · cases h
+          · rename_i bf bt hf ht
+            split at h
+            · rename_i h3
+              split at h
+              · rename_i h4; cases h
+                simp only [Bool.not_eq_true', Bool.and_eq_false_iff] at h1
+                refine .inr (.inr (.inr ⟨f, t, a, bf, bt, rfl, ?_, ?_, hft, by simpa using h2, hf,
+                  ht, h3, h4, rfl, rfl⟩)) <;> cases hf' : validName f <;> cases ht' : validName t <;>
+                  simp_all
+              · cases h
+            · cases h
+  | balance n =>
+    simp only [plan] at h
+    split at h
+    · cases h
+    · split at h <;> cases h
+  | accounts => simp [plan] at h
+  | total => simp [plan] at h
+
+/-- English: Every balance a write plan sets is for a valid name and at most `B`, and a plan sets
+at most two accounts, provided every looked-up balance is at most `B` and `B ≥ maxBalance`. -/
+theorem plan_write_ok {look : Bytes → Option Nat} {B : Nat} (hB : maxBalance ≤ B)
+    (hlook : ∀ n b, look n = some b → b ≤ B)
+    {c : LCmd Bytes} {ups : List (Bytes × Nat)} {r : LResp} (h : plan look c = .write ups r) :
+    (∀ p ∈ ups, validName p.1 = true ∧ p.2 ≤ B) ∧ ups.length ≤ 2 := by
+  rcases plan_write_cases h with ⟨n, -, hn, -, rfl, -⟩ | ⟨n, a, b, -, hn, -, -, hab, rfl, -⟩ |
+    ⟨n, a, b, -, hn, -, hb, -, rfl, -⟩ | ⟨f, t, a, bf, bt, -, hf, ht, -, -, hbf, -, -, hbt, rfl, -⟩
+  · simp [hn]
+  · simp [hn]; omega
+  · have := hlook n b hb; simp [hn]; omega
+  · have := hlook f bf hbf; simp [hf, ht]; omega
+
+/-- English: Running the LeanKV command for a write plan changes the decoded ledger by setting
+each listed balance, in order (one `put`, or one atomic `batch`). -/
+theorem step_writeCmd (st : Store) (ups : List (Bytes × Nat))
+    (hv : ∀ p ∈ ups, validName p.1 = true ∧ p.2 ≤ 2 ^ 64 - 1) (hl : ups.length ≤ 2) :
+    dec (step st (writeCmd ups)).1 = (dec st).setAll ups := by
+  match ups, hv, hl with
+  | [], _, _ => simp [writeCmd, step, runBatch, validBatch, LState.setAll]
+  | [p], hv, _ =>
+    have h1 := hv p (by simp)
+    simp only [writeCmd, step_put, validName_validKey h1.1, validValue_u64le, Bool.and_self,
+      ↓reduceIte, LState.setAll, List.foldl_cons, List.foldl_nil, dec_insert, decodeBal_u64le (by omega : p.2 < 2 ^ 64)]
+  | [p, q], hv, _ =>
+    have h1 := hv p (by simp)
+    have h2 := hv q (by simp)
+    have hb : validBatch [.put p.1 (u64le p.2), .put q.1 (u64le q.2)] = true := by
+      have k1 := validName_validKey h1.1
+      have k2 := validName_validKey h2.1
+      have n1 := h1.1
+      have n2 := h2.1
+      simp only [validName, validKey, Bool.and_eq_true, decide_eq_true_eq] at k1 k2 n1 n2
+      simp only [validBatch, List.all_cons, List.all_nil, WriteOp.valid, WriteOp.size,
+        validValue_u64le, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Bool.and_true,
+        Bool.and_eq_true, decide_eq_true_eq, validKey] at k1 k2 ⊢
+      simp only [List.length_cons, List.length_nil, u64le_length, maxBatchOps, maxBatchBytes,
+        maxKeyLen] at k1 k2 ⊢
+      omega
+    simp only [writeCmd, List.map_cons, List.map_nil, step, runBatch, hb, ↓reduceIte,
+      List.foldl_cons, List.foldl_nil, WriteOp.apply, LState.setAll, dec_insert,
+      decodeBal_u64le (by omega : p.2 < 2 ^ 64), decodeBal_u64le (by omega : q.2 < 2 ^ 64)]
+  | _ :: _ :: _ :: _, _, hl => simp at hl
+
+/-- English: **Refinement.** On every store, running the translated LeanKV command changes the
+decoded ledger exactly as the reference model does. -/
+theorem pickRef_refines (st : Store) (c : LCmd Bytes) :
+    dec (step st (pickRef st c)).1 = (cstep (dec st) c).1 := by
+  have hb : (dec st).bal = balOf st := funext (bal_dec st)
+  have hlook : ∀ n b, balOf st n = some b → b ≤ 2 ^ 64 - 1 := by
+    intro n b h
+    simp only [balOf, Option.map_eq_some_iff] at h
+    obtain ⟨v, _, rfl⟩ := h
+    have := decodeBal_lt v; omega
+  unfold pickRef pickWith cstep
+  rw [hb]
+  cases hp : plan (balOf st) c with
+  | write ups r =>
+    obtain ⟨hv, hl⟩ := plan_write_ok (by decide) hlook hp
+    exact step_writeCmd st ups hv hl
+  | refuse e => simp [readNothing, step, validLower, Upper.valid]
+  | answer r => simp [readNothing, step, validLower, Upper.valid]
+  | listAll => simp [readNothing, step, validLower, Upper.valid]
+  | sumAll => simp [readNothing, step, validLower, Upper.valid]
+
+/-- English: **Refinement over whole runs.** Running any commands through LeanKV from a store that
+stands for ledger `s` gives a store that stands for the ledger the model reaches. In particular,
+from the empty store (a new ledger directory) the stored ledger is always a model-reachable one. -/
+theorem kvRun_refines (cs : List (LCmd Bytes)) {st : Store} {s : LState} (h : dec st = s) :
+    dec (kvRun st cs) = (lrun s cs).1 := by
+  induction cs generalizing st s with
+  | nil => simp [kvRun, lrun, h]
+  | cons c cs ih =>
+    simp only [kvRun, lrun]
+    exact ih (by rw [pickRef_refines, h])
+
+end Ledger.Spec
+`````
+
+### `Ledger/Spec/Properties.lean` (all of it)
+
+`````lean
+import Ledger.Spec.Model
+
+/-!
+# Ledger spec: requirement-level properties of the reference model (Stage 2)
+
+Each main theorem restates a requirement from `REQUIREMENTS.md` as a property of `cstep`/`lrun`.
+Proving them is how we check that the model means what the English says. None of them mentions
+the implementation. Invariants R12/R13 are stated for ledgers reachable from the empty ledger
+(REQUIREMENTS.md §4, "Scope"); `kvRun_refines` (in `Model`) shows the stored ledger is one.
+-/
+
+namespace Ledger.Spec
+open LeanKV.Spec
+
+/-! ## Definitions used to state the requirements -/
+
+/-- English: The account names a command mentions (none for `accounts` and `total`). -/
+def LCmd.names : LCmd Bytes → List Bytes
+  | .openAccount n => [n]
+  | .deposit n _ => [n]
+  | .withdraw n _ => [n]
+  | .transfer f t _ => [f, t]
+  | .balance n => [n]
+  | .accounts => []
+  | .total => []
+
+/-- English: A good ledger: names strictly ascending (so each name appears once, R1), every name
+valid (R2), and every balance at most `maxBalance` (R3, R12). -/
+def LState.Good (s : LState) : Prop :=
+  s.Pairwise (fun a b => bytesLt a.1 b.1 = true) ∧
+    ∀ p ∈ s, validName p.1 = true ∧ p.2 ≤ maxBalance
+
+/-- English: Money that entered the ledger in one step: the amount of a successful deposit, else 0. -/
+def flowIn : LCmd Bytes → LResp → Nat
+  | .deposit _ a, .balance _ => a
+  | _, _ => 0
+
+/-- English: Money that left the ledger in one step: the amount of a successful withdrawal, else 0. -/
+def flowOut : LCmd Bytes → LResp → Nat
+  | .withdraw _ a, .balance _ => a
+  | _, _ => 0
+
+/-- English: Total money deposited by successful deposits in a run (commands paired with answers). -/
+def inflow (cs : List (LCmd Bytes)) (rs : List LResp) : Nat :=
+  ((cs.zip rs).map (fun x => flowIn x.1 x.2)).sum
+
+/-- English: Total money withdrawn by successful withdrawals in a run (commands paired with answers). -/
+def outflow (cs : List (LCmd Bytes)) (rs : List LResp) : Nat :=
+  ((cs.zip rs).map (fun x => flowOut x.1 x.2)).sum
+
+/-! ## Facts about balances in the reference state -/
+
+/-- English: The balance of `n` in a ledger starting with pair `q` is `q`'s balance if `q` is
+account `n`, and otherwise `n`'s balance in the rest. -/
+theorem bal_cons (q : Bytes × Nat) (s : LState) (n : Bytes) :
+    LState.bal (q :: s) n = if q.1 = n then some q.2 else LState.bal s n := by
+  simp only [LState.bal, List.find?_cons]
+  by_cases h : q.1 = n
+  · simp [h]
+  · have h' : (q.1 == n) = false := by simp [h]
+    simp [h, h']
+
+/-- English: After setting account `n` to `v`, its balance is `v`. -/
+theorem bal_set_self (s : LState) (n : Bytes) (v : Nat) : (s.set n v).bal n = some v := by
+  induction s with
+  | nil => simp [LState.set, LState.bal]
+  | cons q rest ih =>
+    obtain ⟨k', v'⟩ := q
+    simp only [LState.set]
+    by_cases h1 : bytesLt n k' = true
+    · simp [h1, LState.bal]
+    · by_cases h2 : (n == k') = true
+      · simp [h1, h2, LState.bal]
+      · have hk : k' ≠ n := fun e => by subst e; simp at h2
+        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, bal_cons, hk, ih]
+
+/-- English: Setting account `n` leaves every other account's balance unchanged. -/
+theorem bal_set_ne (s : LState) {n m : Bytes} (v : Nat) (h : m ≠ n) :
+    (s.set n v).bal m = s.bal m := by
+  induction s with
+  | nil => simp [LState.set, LState.bal, Ne.symm h]
+  | cons q rest ih =>
+    obtain ⟨k', v'⟩ := q
+    simp only [LState.set]
+    by_cases h1 : bytesLt n k' = true
+    · simp [h1, LState.bal, Ne.symm h]
+    · by_cases h2 : (n == k') = true
+      · have e : n = k' := by simpa using h2
+        subst e
+        simp [h1, LState.bal, Ne.symm h]
+      · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+        simp only [LState.bal, List.find?_cons] at ih ⊢
+        split <;> simp_all
+
+/-- English: Setting a list of accounts leaves every account not in the list unchanged. -/
+theorem bal_setAll_notin (s : LState) (ups : List (Bytes × Nat)) {m : Bytes}
+    (h : m ∉ ups.map Prod.fst) : (s.setAll ups).bal m = s.bal m := by
+  induction ups generalizing s with
+  | nil => rfl
+  | cons p ups ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    simp only [LState.setAll, List.foldl_cons] at ih ⊢
+    rw [ih _ h.2, bal_set_ne _ _ h.1]
+
+/-- English: A balance found in a ledger is the balance of one of its pairs. -/
+theorem mem_of_bal {s : LState} {n : Bytes} {b : Nat} (h : s.bal n = some b) : (n, b) ∈ s := by
+  simp only [LState.bal, Option.map_eq_some_iff] at h
+  obtain ⟨p, hp, rfl⟩ := h
+  have hm := List.mem_of_find?_eq_some hp
+  have hk := List.find?_some hp
+  simp only [beq_iff_eq] at hk
+  subst hk; exact hm
+
+/-- English: Every pair of a ledger after a set is an old pair or the new one. -/
+theorem mem_set {s : LState} {k : Bytes} {v : Nat} {p : Bytes × Nat} (h : p ∈ s.set k v) :
+    p ∈ s ∨ p = (k, v) := by
+  induction s with
+  | nil => simp [LState.set] at h; exact .inr h
+  | cons q rest ih =>
+    obtain ⟨k', v'⟩ := q
+    simp only [LState.set] at h
+    split at h
+    · simp only [List.mem_cons] at h ⊢; rcases h with h | h | h <;> simp_all
+    · split at h
+      · simp only [List.mem_cons] at h ⊢; rcases h with h | h <;> simp_all
+      · simp only [List.mem_cons] at h ⊢
+        rcases h with h | h
+        · exact .inl (.inl h)
+        · rcases ih h with h' | h'
+          · exact .inl (.inr h')
+          · exact .inr h'
+
+/-- English: Setting a balance keeps the names in strictly ascending order. -/
+theorem set_sorted {s : LState} (hs : s.Pairwise (fun a b => bytesLt a.1 b.1 = true))
+    (k : Bytes) (v : Nat) : (s.set k v).Pairwise (fun a b => bytesLt a.1 b.1 = true) := by
+  induction s with
+  | nil => simp [LState.set]
+  | cons q rest ih =>
+    obtain ⟨k', v'⟩ := q
+    rw [List.pairwise_cons] at hs
+    obtain ⟨h1, h2⟩ := hs
+    simp only [LState.set]
+    by_cases hlt : bytesLt k k' = true
+    · simp only [hlt, ↓reduceIte]
+      refine List.Pairwise.cons ?_ (List.Pairwise.cons h1 h2)
+      intro x hx
+      simp only [List.mem_cons] at hx
+      rcases hx with rfl | hx
+      · exact hlt
+      · exact bytesLt_trans hlt (h1 x hx)
+    · by_cases heq : (k == k') = true
+      · have e : k = k' := by simpa using heq
+        subst e
+        simp only [hlt, heq, ↓reduceIte, Bool.false_eq_true]
+        exact List.Pairwise.cons h1 h2
+      · simp only [hlt, heq, Bool.false_eq_true, ↓reduceIte]
+        refine List.Pairwise.cons ?_ (ih h2)
+        intro x hx
+        rcases mem_set hx with hx | rfl
+        · exact h1 x hx
+        · have hne : k ≠ k' := fun e => by subst e; simp at heq
+          rcases bytesLt_total hne with h | h
+          · simp_all
+          · exact h
+
+/-- English: In a ledger with ascending names, an account smaller than the first name is absent. -/
+theorem bal_none_of_lt {rest : LState} {k' n : Bytes}
+    (h1 : ∀ x ∈ rest, bytesLt k' x.1 = true) (hlt : bytesLt n k' = true) : rest.bal n = none := by
+  simp only [LState.bal, Option.map_eq_none_iff, List.find?_eq_none, beq_iff_eq]
+  intro x hx e
+  have := bytesLt_trans hlt (h1 x hx)
+  rw [e, bytesLt_irrefl] at this
+  simp at this
+
+/-- English: Setting account `n` to `v` changes the total by replacing `n`'s old balance (0 if
+there was no account) with `v`. -/
+theorem total_set {s : LState} (hs : s.Pairwise (fun a b => bytesLt a.1 b.1 = true))
+    (n : Bytes) (v : Nat) : (s.set n v).total + (s.bal n).getD 0 = s.total + v := by
+  induction s with
+  | nil => simp [LState.set, LState.total, LState.bal]
+  | cons q rest ih =>
+    obtain ⟨k', v'⟩ := q
+    rw [List.pairwise_cons] at hs
+    obtain ⟨h1, h2⟩ := hs
+    simp only [LState.set]
+    by_cases hlt : bytesLt n k' = true
+    · have hne : k' ≠ n := fun e => by subst e; rw [bytesLt_irrefl] at hlt; simp at hlt
+      have hb : LState.bal ((k', v') :: rest) n = none := by
+        rw [bal_cons]; simp only [hne, ↓reduceIte]
+        exact bal_none_of_lt h1 hlt
+      simp only [hlt, ↓reduceIte, hb, LState.total, List.map_cons, List.sum_cons,
+        Option.getD_none]
+      omega
+    · by_cases heq : (n == k') = true
+      · have e : n = k' := by simpa using heq
+        subst e
+        simp [hlt, LState.total, LState.bal]
+        omega
+      · have hne : k' ≠ n := fun e => by subst e; simp at heq
+        have hb : LState.bal ((k', v') :: rest) n = LState.bal rest n := by
+          rw [bal_cons]; simp [hne]
+        have := ih h2
+        simp only [hlt, heq, Bool.false_eq_true, ↓reduceIte, hb, LState.total, List.map_cons,
+          List.sum_cons] at this ⊢
+        omega
+
+/-- English: Every balance in a good ledger is at most `maxBalance`. -/
+theorem LState.Good.bal_le {s : LState} (hs : s.Good) {n : Bytes} {b : Nat} (h : s.bal n = some b) :
+    b ≤ maxBalance := (hs.2 _ (mem_of_bal h)).2
+
+/-- English: Setting a valid name to a balance at most `maxBalance` keeps a ledger good. -/
+theorem LState.Good.set {s : LState} (hs : s.Good) {k : Bytes} {v : Nat} (hk : validName k = true)
+    (hv : v ≤ maxBalance) : (s.set k v).Good := by
+  refine ⟨set_sorted hs.1 k v, fun p hp => ?_⟩
+  rcases mem_set hp with hp | rfl
+  · exact hs.2 p hp
+  · exact ⟨hk, hv⟩
+
+/-- English: Applying valid settings keeps a ledger good. -/
+theorem LState.Good.setAll {s : LState} (hs : s.Good) {ups : List (Bytes × Nat)}
+    (h : ∀ p ∈ ups, validName p.1 = true ∧ p.2 ≤ maxBalance) : (s.setAll ups).Good := by
+  induction ups generalizing s with
+  | nil => exact hs
+  | cons p ups ih =>
+    simp only [LState.setAll, List.foldl_cons] at ih ⊢
+    have hp := h p (by simp)
+    exact ih (hs.set hp.1 hp.2) (fun q hq => h q (by simp [hq]))
+
+/-! ## R12: balances stay between 0 and `maxBalance` -/
+
+/-- English: The new, empty ledger is good. -/
+theorem good_empty : LState.Good [] := ⟨List.Pairwise.nil, fun _ h => by simp at h⟩
+
+/-- English: Every command keeps a good ledger good (R12). -/
+theorem cstep_good {s : LState} (hs : s.Good) (c : LCmd Bytes) : (cstep s c).1.Good := by
+  unfold cstep
+  cases hp : plan s.bal c with
+  | write ups r =>
+    exact hs.setAll (plan_write_ok (Nat.le_refl _) (fun _ _ h => hs.bal_le h) hp).1
+  | _ => exact hs
+
+/-- English: Running commands keeps a good ledger good. -/
+theorem lrun_good (cs : List (LCmd Bytes)) {s : LState} (hs : s.Good) : (lrun s cs).1.Good := by
+  induction cs generalizing s with
+  | nil => exact hs
+  | cons c cs ih => exact ih (cstep_good hs c)
+
+/-- English: **R12.** In every ledger reachable from the empty ledger, every account's balance is
+at most `maxBalance` (and, being a natural number, never negative), and names are unique and
+valid. -/
+theorem reachable_good (cs : List (LCmd Bytes)) : (lrun [] cs).1.Good := lrun_good cs good_empty
+
+/-- English: **R12, as a bound.** In every reachable ledger, every balance is at most
+`maxBalance`. -/
+theorem reachable_bal_le (cs : List (LCmd Bytes)) {n : Bytes} {b : Nat}
+    (h : (lrun [] cs).1.bal n = some b) : b ≤ maxBalance := (reachable_good cs).bal_le h
+
+/-! ## R11: all-or-nothing -/
+
+/-- English: **R11.** A refused command changes nothing. -/
+theorem refused_unchanged (s : LState) (c : LCmd Bytes) {e : LErr} (h : (cstep s c).2 = .err e) :
+    (cstep s c).1 = s := by
+  unfold cstep at h ⊢
+  cases hp : plan s.bal c with
+  | write ups r =>
+    rw [hp] at h
+    rcases plan_write_cases hp with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, rfl⟩ |
+      ⟨_, _, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ <;>
+      simp at h
+  | _ => rfl
+
+/-- English: **R11.** A command changes only the accounts it names: every other account keeps its
+balance (or stays absent). -/
+theorem only_named_change (s : LState) (c : LCmd Bytes) {m : Bytes} (h : m ∉ c.names) :
+    (cstep s c).1.bal m = s.bal m := by
+  unfold cstep
+  cases hp : plan s.bal c with
+  | write ups r =>
+    simp only
+    apply bal_setAll_notin
+    rcases plan_write_cases hp with ⟨n, rfl, _, _, rfl, _⟩ | ⟨n, a, b, rfl, _, _, _, _, rfl, _⟩ |
+      ⟨n, a, b, rfl, _, _, _, _, rfl, _⟩ | ⟨f, t, a, bf, bt, rfl, _, _, _, _, _, _, _, _, rfl, _⟩ <;>
+      simpa [LCmd.names] using h
+  | _ => rfl
+
+/-- English: **R10, R10a, R10b.** `balance`, `accounts` and `total` never change the ledger. -/
+theorem reads_unchanged (s : LState) (n : Bytes) :
+    (cstep s (.balance n)).1 = s ∧ (cstep s .accounts).1 = s ∧ (cstep s .total).1 = s := by
+  refine ⟨?_, rfl, rfl⟩
+  unfold cstep
+  cases hp : plan s.bal (.balance n) with
+  | write ups r => rcases plan_write_cases hp with ⟨_, h, _⟩ | ⟨_, _, _, h, _⟩ | ⟨_, _, _, h, _⟩ |
+      ⟨_, _, _, _, _, h, _⟩ <;> cases h
+  | _ => rfl
+
+/-! ## The effect of each successful command (R6–R9) -/
+
+/-- English: A command makes an answer-only plan only for `balance n` of an existing account,
+answering its balance. -/
+theorem plan_answer_cases {look : Bytes → Option Nat} {c : LCmd Bytes} {r : LResp}
+    (h : plan look c = .answer r) : ∃ n b, c = .balance n ∧ look n = some b ∧ r = .balance b := by
+  cases c <;> simp only [plan] at h <;> (repeat' split at h) <;>
+    first | (cases h; exact ⟨_, _, rfl, by assumption, rfl⟩) | cases h
+
+/-- English: Only `accounts` makes the list-all plan. -/
+theorem plan_listAll {look : Bytes → Option Nat} {c : LCmd Bytes} (h : plan look c = .listAll) :
+    c = .accounts := by
+  cases c <;> simp only [plan] at h <;> (repeat' split at h) <;> first | rfl | cases h
+
+/-- English: Only `total` makes the sum-all plan. -/
+theorem plan_sumAll {look : Bytes → Option Nat} {c : LCmd Bytes} (h : plan look c = .sumAll) :
+    c = .total := by
+  cases c <;> simp only [plan] at h <;> (repeat' split at h) <;> first | rfl | cases h
+
+/-- English: **R6.** A successful `open n` creates account `n` with balance 0; it was absent
+before. -/
+theorem open_ok (s : LState) (n : Bytes) (h : (cstep s (.openAccount n)).2 = .ok) :
+    s.bal n = none ∧ (cstep s (.openAccount n)).1.bal n = some 0 := by
+  unfold cstep at h ⊢
+  cases hp : plan s.bal (.openAccount n) with
+  | write ups r =>
+    rcases plan_write_cases hp with ⟨n', he, _, hb, rfl, rfl⟩ | ⟨_, _, _, he, _⟩ |
+      ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, _, he, _⟩ <;> cases he
+    exact ⟨hb, by simp [LState.setAll, bal_set_self]⟩
+  | refuse e => rw [hp] at h; simp at h
+  | answer r => obtain ⟨_, _, he, _⟩ := plan_answer_cases hp; cases he
+  | listAll => have := plan_listAll hp; cases this
+  | sumAll => have := plan_sumAll hp; cases this
+
+/-- English: **R7.** A successful `deposit n a` answers the new balance, which is the old balance
+plus `a`. -/
+theorem deposit_ok (s : LState) (n : Bytes) (a b : Nat)
+    (h : (cstep s (.deposit n a)).2 = .balance b) :
+    ∃ b0, s.bal n = some b0 ∧ b = b0 + a ∧ (cstep s (.deposit n a)).1.bal n = some b := by
+  unfold cstep at h ⊢
+  cases hp : plan s.bal (.deposit n a) with
+  | write ups r =>
+    rw [hp] at h
+    rcases plan_write_cases hp with ⟨_, he, _⟩ | ⟨n', a', b0, he, _, _, hb, _, rfl, rfl⟩ |
+      ⟨_, _, _, he, _⟩ | ⟨_, _, _, _, _, he, _⟩ <;> cases he
+    simp only [LResp.balance.injEq] at h
+    exact ⟨b0, hb, h.symm, by simp [LState.setAll, bal_set_self, h]⟩
+  | refuse e => rw [hp] at h; simp at h
+  | answer r => obtain ⟨_, _, he, _⟩ := plan_answer_cases hp; cases he
+  | listAll => have := plan_listAll hp; cases this
+  | sumAll => have := plan_sumAll hp; cases this
+
+/-- English: **R8.** A successful `withdraw n a` answers the new balance, which is the old balance
+minus `a`, and the old balance was at least `a`. -/
+theorem withdraw_ok (s : LState) (n : Bytes) (a b : Nat)
+    (h : (cstep s (.withdraw n a)).2 = .balance b) :
+    ∃ b0, s.bal n = some b0 ∧ a ≤ b0 ∧ b = b0 - a ∧ (cstep s (.withdraw n a)).1.bal n = some b := by
+  unfold cstep at h ⊢
+  cases hp : plan s.bal (.withdraw n a) with
+  | write ups r =>
+    rw [hp] at h
+    rcases plan_write_cases hp with ⟨_, he, _⟩ | ⟨_, _, _, he, _⟩ |
+      ⟨n', a', b0, he, _, _, hb, hab, rfl, rfl⟩ | ⟨_, _, _, _, _, he, _⟩ <;> cases he
+    simp only [LResp.balance.injEq] at h
+    exact ⟨b0, hb, hab, h.symm, by simp [LState.setAll, bal_set_self, h]⟩
+  | refuse e => rw [hp] at h; simp at h
+  | answer r => obtain ⟨_, _, he, _⟩ := plan_answer_cases hp; cases he
+  | listAll => have := plan_listAll hp; cases this
+  | sumAll => have := plan_sumAll hp; cases this
+
+/-- English: **R8, never negative.** A withdrawal of more than the balance is refused with
+`INSUFFICIENT_FUNDS` (for a valid name and amount), so it never takes a balance below 0. -/
+theorem withdraw_too_much (s : LState) (n : Bytes) (a b0 : Nat) (hn : validName n = true)
+    (ha : validAmount a = true) (hb : s.bal n = some b0) (hlt : b0 < a) :
+    cstep s (.withdraw n a) = (s, .err .insufficientFunds) := by
+  have : ¬ a ≤ b0 := by omega
+  simp [cstep, plan, hn, ha, hb, this]
+
+/-- English: **R9.** A successful `transfer f t a` takes `a` from `f` (which held at least `a`) and
+adds `a` to `t`, in one step; `f` and `t` are different existing accounts. -/
+theorem transfer_ok (s : LState) (f t : Bytes) (a : Nat) (h : (cstep s (.transfer f t a)).2 = .ok) :
+    ∃ bf bt, f ≠ t ∧ s.bal f = some bf ∧ s.bal t = some bt ∧ a ≤ bf ∧
+      (cstep s (.transfer f t a)).1.bal f = some (bf - a) ∧
+      (cstep s (.transfer f t a)).1.bal t = some (bt + a) := by
+  unfold cstep at h ⊢
+  cases hp : plan s.bal (.transfer f t a) with
+  | write ups r =>
+    rcases plan_write_cases hp with ⟨_, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, _, _, he, _⟩ |
+      ⟨f', t', a', bf, bt, he, _, _, hne, _, hf, ht, hab, _, rfl, rfl⟩ <;> cases he
+    refine ⟨bf, bt, hne, hf, ht, hab, ?_, ?_⟩
+    · simp only [LState.setAll, List.foldl_cons, List.foldl_nil]
+      rw [bal_set_ne _ _ hne, bal_set_self]
+    · simp [LState.setAll, bal_set_self]
+  | refuse e => rw [hp] at h; simp at h
+  | answer r => obtain ⟨_, _, he, _⟩ := plan_answer_cases hp; cases he
+  | listAll => have := plan_listAll hp; cases this
+  | sumAll => have := plan_sumAll hp; cases this
+
+/-- English: **R9, never negative.** A transfer of more than the source balance is refused with
+`INSUFFICIENT_FUNDS` (for valid, different, existing accounts and a valid amount). -/
+theorem transfer_too_much (s : LState) (f t : Bytes) (a bf bt : Nat) (hf : validName f = true)
+    (ht : validName t = true) (hne : f ≠ t) (ha : validAmount a = true) (hbf : s.bal f = some bf)
+    (hbt : s.bal t = some bt) (hlt : bf < a) :
+    cstep s (.transfer f t a) = (s, .err .insufficientFunds) := by
+  have : ¬ a ≤ bf := by omega
+  simp [cstep, plan, hf, ht, hne, ha, hbf, hbt, this]
+
+/-! ## R13: conservation of money -/
+
+/-- English: **R13, one step.** On a good ledger, every command changes the total by exactly the
+money it brings in or takes out: a successful deposit of `a` adds `a`, a successful withdrawal of
+`a` removes `a`, and every other command (including every transfer) leaves the total unchanged. -/
+theorem cstep_total {s : LState} (hs : s.Good) (c : LCmd Bytes) :
+    (cstep s c).1.total + flowOut c (cstep s c).2 = s.total + flowIn c (cstep s c).2 := by
+  unfold cstep
+  cases hp : plan s.bal c with
+  | write ups r =>
+    rcases plan_write_cases hp with ⟨n, rfl, hn, hb, rfl, rfl⟩ |
+      ⟨n, a, b, rfl, hn, _, hb, _, rfl, rfl⟩ | ⟨n, a, b, rfl, hn, _, hb, hab, rfl, rfl⟩ |
+      ⟨f, t, a, bf, bt, rfl, hf, ht, hne, _, hbf, hbt, hab, _, rfl, rfl⟩
+    · have := total_set hs.1 n 0
+      simp only [hb, Option.getD_none] at this
+      simp only [LState.setAll, List.foldl_cons, List.foldl_nil, flowIn, flowOut]; omega
+    · have := total_set hs.1 n (b + a)
+      simp only [hb, Option.getD_some] at this
+      simp only [LState.setAll, List.foldl_cons, List.foldl_nil, flowIn, flowOut]; omega
+    · have := total_set hs.1 n (b - a)
+      simp only [hb, Option.getD_some] at this
+      simp only [LState.setAll, List.foldl_cons, List.foldl_nil, flowIn, flowOut]; omega
+    · have e1 := total_set hs.1 f (bf - a)
+      have e2 := total_set (set_sorted hs.1 f (bf - a)) t (bt + a)
+      rw [bal_set_ne _ _ (Ne.symm hne), hbt] at e2
+      simp only [hbf, Option.getD_some] at e1 e2
+      simp only [LState.setAll, List.foldl_cons, List.foldl_nil, flowIn, flowOut]; omega
+  | refuse e => cases c <;> simp [flowIn, flowOut]
+  | answer r =>
+    obtain ⟨n, _, rfl, _, rfl⟩ := plan_answer_cases hp
+    simp [flowIn, flowOut]
+  | listAll => rw [plan_listAll hp]; simp [flowIn, flowOut]
+  | sumAll => rw [plan_sumAll hp]; simp [flowIn, flowOut]
+
+/-- English: **R13, transfers.** On a good ledger, a transfer never changes the total, whether it
+succeeds or is refused. -/
+theorem transfer_conserves {s : LState} (hs : s.Good) (f t : Bytes) (a : Nat) :
+    (cstep s (.transfer f t a)).1.total = s.total := by
+  have := cstep_total hs (.transfer f t a)
+  simp only [flowIn, flowOut] at this
+  omega
+
+/-- English: **R13, whole runs.** From a good ledger, after any sequence of commands, the total
+plus everything withdrawn equals the starting total plus everything deposited. -/
+theorem lrun_total (cs : List (LCmd Bytes)) {s : LState} (hs : s.Good) :
+    (lrun s cs).1.total + outflow cs (lrun s cs).2 = s.total + inflow cs (lrun s cs).2 := by
+  induction cs generalizing s with
+  | nil => simp [lrun, outflow, inflow]
+  | cons c cs ih =>
+    have h1 := cstep_total hs c
+    have h2 := ih (cstep_good hs c)
+    simp only [lrun, outflow, inflow, List.zip_cons_cons, List.map_cons, List.sum_cons] at h2 ⊢
+    omega
+
+/-- English: **R13, from a new ledger.** After any sequence of commands on the empty ledger, the
+total plus the sum of successful withdrawals equals the sum of successful deposits; that is,
+total = deposits − withdrawals. -/
+theorem reachable_total (cs : List (LCmd Bytes)) :
+    (lrun [] cs).1.total + outflow cs (lrun [] cs).2 = inflow cs (lrun [] cs).2 := by
+  have := lrun_total cs good_empty
+  simpa [LState.total] using this
+
+/-! ## Examples from REQUIREMENTS.md §3 (executable checks) -/
+
+/-- English: The bytes of a text (ASCII names in the examples). -/
+def nm (s : String) : Bytes := s.toUTF8.toList
+
+/-- English: The 18-step example script of REQUIREMENTS.md §3. -/
+def exampleScript : List (LCmd Bytes) :=
+  [.openAccount (nm "alice"), .openAccount (nm "alice"), .openAccount (nm "bob"),
+   .deposit (nm "alice") 1000, .transfer (nm "alice") (nm "bob") 300, .balance (nm "alice"),
+   .balance (nm "bob"), .transfer (nm "bob") (nm "alice") 301, .transfer (nm "alice") (nm "carol") 1,
+   .transfer (nm "alice") (nm "bob") 0, .transfer (nm "alice") (nm "alice") 5, .withdraw (nm "bob") 300,
+   .withdraw (nm "bob") 1, .deposit (nm "carol") 5, .openAccount (nm "bad/name"),
+   .deposit (nm "alice") 9223372036854775807, .accounts, .total]
+
+/-- English: The answers REQUIREMENTS.md §3 expects for the example script, in order. -/
+def exampleAnswers : List LResp :=
+  [.ok, .err .accountExists, .ok, .balance 1000, .ok, .balance 700, .balance 300,
+   .err .insufficientFunds, .err (.unknownAccount (nm "carol")), .err .badAmount, .err .sameAccount,
+   .balance 0, .err .insufficientFunds, .err (.unknownAccount (nm "carol")), .err .badName,
+   .err .balanceLimit, .accounts [(nm "alice", 700), (nm "bob", 0)], .total 700]
+
+#guard (lrun [] exampleScript).2 == exampleAnswers
+
+-- Error order (§3): the first applicable error is reported.
+#guard (cstep [] (.transfer (nm "x") (nm "x") 0)).2 == .err .sameAccount
+#guard (cstep [] (.transfer (nm "x") (nm "y") 0)).2 == .err .badAmount
+#guard (cstep [] (.transfer (nm "x") (nm "y") 5)).2 == .err (.unknownAccount (nm "x"))
+#guard (cstep [(nm "x", 9)] (.transfer (nm "x") (nm "y") 5)).2 == .err (.unknownAccount (nm "y"))
+#guard (cstep [(nm "x", 4), (nm "y", 0)] (.transfer (nm "x") (nm "y") 5)).2 == .err .insufficientFunds
+#guard (cstep [(nm "x", 9), (nm "y", maxBalance)] (.transfer (nm "x") (nm "y") 5)).2 == .err .balanceLimit
+#guard (cstep [] (.deposit (nm "") 5)).2 == .err .badName
+#guard (cstep [] (.deposit (nm "x") (maxBalance + 1))).2 == .err .badAmount
+-- Limits: names of 64 and 65 bytes; amounts 1 and MAX.
+#guard (cstep [] (.openAccount (List.replicate 64 0x61))).2 == .ok
+#guard (cstep [] (.openAccount (List.replicate 65 0x61))).2 == .err .badName
+#guard (cstep [(nm "x", 0)] (.deposit (nm "x") maxBalance)).2 == .balance maxBalance
+#guard (cstep [(nm "x", 0)] (.deposit (nm "x") 1)).2 == .balance 1
+-- Names are case-sensitive and ordered bytewise ("B" < "a").
+#guard (lrun [] [.openAccount (nm "a"), .openAccount (nm "B"), .openAccount (nm "A"), .accounts]).2.getLast? ==
+  some (.accounts [(nm "A", 0), (nm "B", 0), (nm "a", 0)])
+-- The stored layout: the example run through LeanKV decodes to the model's ledger.
+#guard dec (kvRun [] exampleScript) == (lrun [] exampleScript).1
+
+end Ledger.Spec
+`````
+
+### `Ledger/Spec/Contract.lean` (all of it)
+
+`````lean
+import Ledger.Spec.Model
+import LeanKVSol.Base.Contract
+
+/-!
+# Ledger spec: the implementation contract
+
+One hole, `Impl.pick`: how the implementation turns a Ledger command into one LeanKV command,
+reading the in-memory index. Its obligation: on every well-formed index it agrees with `pickRef`.
+Durability and crash consistency (R15–R17) then come from LeanKV's `substrate_crash_consistent`.
+-/
+
+namespace Ledger.Spec
+open LeanKV.Spec
+
+/-- English: IMPLEMENTATION HOLE. Turn a Ledger command into one LeanKV command, reading the
+in-memory index. -/
+def Impl.pick : Tree → LCmd ByteArray → Cmd ByteArray := sorry
+
+/-- English: The obligation: on every well-formed index, the implementation's LeanKV command is
+the reference translation `pickRef` (read as spec bytes). -/
+theorem impl_pick_ok (t : Tree) (c : LCmd ByteArray) (hw : Store.WellFormed t.toList) :
+    (Impl.pick t c).map toBytes = pickRef t.toList (c.map toBytes) := sorry
+
+end Ledger.Spec
+`````
