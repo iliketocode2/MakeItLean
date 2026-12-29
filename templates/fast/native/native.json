@@ -4,6 +4,7 @@
       "name": "largest_rise",
       "matches": "AppName.Spec.largestRise",
       "module": "AppName.Spec.Model",
+      "design": "AppName.Spec.Impl.largestRise",
       "sources": ["largest_rise.cc"],
       "args": ["u32[]"],
       "returns": "u32",
