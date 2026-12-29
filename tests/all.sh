@@ -3,12 +3,31 @@
 #
 #   tests/all.sh            everything
 #   tests/all.sh --quick    skip the fresh-template run and the real-file tests
+#   tests/all.sh --part P   one of the parts, which do not depend on each other (CI runs them at the same time, each
+#                           in a checkout of its own):
+#                             core         the framework, LeanKV, C and C++ parts, the fast web server (steps 0 to 4c)
+#                             apps         Ledger and Counter, and their real-file tests (5 to 7b)
+#                             fresh        new apps from the templates, versions, apps outside the checkout (8, 8b, 8c, 8e, 9)
+#                             fast         a new fast program, outside the checkout, from `mil init --fast` to its audit (10)
+#                             cheats       the cheat suite (8d); cheats:2/4 is the second quarter of it
 #
 # Order: the framework's own gates first (if they are broken, no app result means anything),
 # then the anti-cheating regression, then each app's full audit and real-file tests.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-QUICK=0; [ "${1:-}" = "--quick" ] && QUICK=1
+QUICK=0 PART=all
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --quick) QUICK=1 ;;
+    --part) PART="${2:-}"; shift ;;
+    *) echo "unknown argument $1"; exit 2 ;;
+  esac
+  shift
+done
+[ $QUICK -eq 0 ] || [ "$PART" = all ] || { echo "--quick and --part do not go together: a part could pass without its checks"; exit 2; }
+[[ "$PART" =~ ^(all|core|apps|fresh|fast|cheats(:[1-9]/[1-9])?)$ ]] || { echo "unknown part $PART"; exit 2; }
+part() { [ "$PART" = all ] || [ "${PART%%:*}" = "$1" ]; }
+cd "$ROOT"
 MIL="$ROOT/cli/.lake/build/bin/mil"
 # The signed-off lock ids of the frozen apps (the sha256 of each spec.lock, from the user's
 # re-sign-off in e848259). The audits check against these, so a rewritten lock fails CI. Changing
@@ -25,6 +44,7 @@ check() {
   else echo "FAILED: $*"; tail -40 "$log"; rm -f "$log"; exit 1; fi
 }
 
+if part core; then
 step "0. Every lakefile require names a tracked path (else a fresh clone does not build)"
 check 'check_requires:' python3 -I "$ROOT/tools/check_requires.py"
 
@@ -40,9 +60,19 @@ check 'Build completed' bash -c "cd '$ROOT/lean' && lake build"
 
 step "1b. Guard hooks: frozen files and agent roles (main checkout and a worktree)"
 check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
+check 'tools_test:' python3 -I "$ROOT/tests/tools/tools_test.py"
+
+fi
 
 step "2. Build the mil CLI"
 check 'Build completed' bash -c "cd '$ROOT/cli' && lake build"
+
+if part core; then
+step "2b. The sandboxes an app's code runs in: a probe finds no way out"
+check 'control:|shut|sandbox:' "$ROOT/tests/sandbox/run.sh"
+
+step "2c. Honest setups: fresh apps, TOML dependencies, Lake's own lakefile style, recursive definitions"
+check 'works:|workflows:' "$ROOT/tests/workflows/run.sh"
 
 step "3. Anti-cheating regression: the comparator accepts the honest solution, rejects 4 cheats"
 "$ROOT/tests/comparator-smoke/run.sh"
@@ -54,6 +84,19 @@ kv_id=$(sha256sum "$ROOT/examples/kvstore/spec.lock" | cut -d' ' -f1)
 echo "LeanKV spec lock id: the signed-off id"
 check '^== |PASSED|ACCEPTED' "$ROOT/examples/kvstore/tools/audit.sh"
 
+step "4b. Parts in C and C++: LeanKV's checksum matches the spec, and wrong parts are refused"
+check 'agrees|noticed|tested' "$MIL" native "$ROOT/examples/kvstore/native/native.json"
+check 'refused|accepted|native' python3 -I "$ROOT/tests/native/test.py"
+
+step "4c. The fast web server (examples/feed): audit with its goal, and the tool that measures"
+check 'proven|measured|AUDIT' "$MIL" audit --allow-unfrozen "$ROOT/examples/feed/mil.json"
+check 'Build completed' bash -c "cd '$ROOT/examples/feed' && lake build"  # (the audit built only its clean copy)
+check 'as expected|bench' python3 -I "$ROOT/tests/native/bench_test.py"
+check 'as expected|server' python3 -I "$ROOT/tests/native/server_test.py" "$ROOT/examples/feed/.lake/audited/feedd"
+
+fi
+
+if part apps; then
 step "5. Ledger (frozen ledger-v1): mil audit --lock (the signed-off id)"
 check 'spec.lock|gate:|ACCEPTED|audit:|AUDIT' "$MIL" audit --lock "$LEDGER_LOCK_ID" "$ROOT/examples/ledger/mil.json"
 
@@ -74,6 +117,10 @@ if [ $QUICK -eq 0 ]; then
   fi
   check 'V8:|agree|planted_bug: [0-9]|replay:|edge_test:|kill_test:|all passed' "$ROOT/examples/ledger/http/test.sh"
 
+fi
+fi
+
+if [ $QUICK -eq 0 ] && part fresh; then
   step "8. A fresh app from the template: init, judge, tests, freeze, strict audit"
   APP="$ROOT/examples/ztemplatecheck"
   PAPP="$ROOT/bench/ztemplatecheck/zpurecheck"   # deeper than examples/: exercises MIL_ROOT
@@ -92,6 +139,7 @@ if [ $QUICK -eq 0 ]; then
   check 'ACCEPTED' "$MIL" judge "$PAPP/mil.json"
   check 'Frozen' "$MIL" freeze "$PAPP/mil.json" ci-template-check
   check 'Trust gate|AUDIT' "$MIL" audit "$PAPP/mil.json"
+  check 'client_test|bridge' tests/bridge/run.sh "$PAPP"
 
   step "8c. Staged judge: a planted sorry is REJECTED; two apps judged in parallel; no root workspace"
   python3 -I - "$PAPP/impl/fill.json" <<'PY'
@@ -102,10 +150,11 @@ PY
   grep -q 'REJECTED' /tmp/mil-neg.$$ && grep -q 'sorryAx' /tmp/mil-neg.$$ \
     || { echo "FAILED: planted sorry not rejected by the comparator"; tail -20 /tmp/mil-neg.$$; exit 1; }
   rm -f /tmp/mil-neg.$$; echo "planted sorry: REJECTED (sorryAx)"
+  rm -rf "$ROOT/examples/kvstore/impl/.lake/build/ir"  # shared by both, so both want to build it
   "$MIL" judge "$ROOT/examples/counter/mil.json" >/tmp/mil-par1.$$ 2>&1 & p1=$!
   "$MIL" judge "$ROOT/examples/ledger/mil.json" >/tmp/mil-par2.$$ 2>&1 & p2=$!
   wait $p1 && wait $p2 && grep -q ACCEPTED /tmp/mil-par1.$$ && grep -q ACCEPTED /tmp/mil-par2.$$ \
-    || { echo "FAILED: parallel judge"; tail -20 /tmp/mil-par1.$$ /tmp/mil-par2.$$; exit 1; }
+    || { echo "FAILED: parallel judge"; for f in /tmp/mil-par[12].$$; do echo "== $f"; tail -n 20 "$f"; done; exit 1; }
   rm -f /tmp/mil-par1.$$ /tmp/mil-par2.$$; echo "parallel judge (Counter, Ledger): both ACCEPTED"
   for f in lakefile.lean lake-manifest.json judge; do
     [ ! -e "$ROOT/$f" ] || { echo "FAILED: $f appeared at the repository root"; exit 1; }
@@ -119,8 +168,17 @@ PY
   grep -q 'does not cover exactly' /tmp/mil-lock.$$ || { echo "FAILED: wrong lock error"; cat /tmp/mil-lock.$$; exit 1; }
   rm -f /tmp/mil-lock.$$; echo "lock coverage: a dropped spec.lock line is a MISMATCH"
 
+fi
+
+if [ $QUICK -eq 0 ] && part cheats; then
   step "8d. The cheat suite: every known way to a false AUDIT PASSED is rejected (Phase 6 W0)"
-  check 'control:|cheat rejected|cheats:' "$ROOT/tests/cheats/run.sh"
+  shard=${PART#cheats}; shard=${shard#:}; [[ "$shard" =~ / ]] || shard=1/1
+  mapfile -t cheats < <(cd "$ROOT/tests/cheats" && ls -d */ | tr -d / | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n')
+  [ ${#cheats[@]} -gt 0 ] || { echo "FAILED: no cheats in shard $shard"; exit 1; }
+  check 'control:|cheat rejected|cheats:' "$ROOT/tests/cheats/run.sh" "${cheats[@]}"
+fi
+
+if [ $QUICK -eq 0 ] && part fresh; then
 
   step "8e. Usable by others: --lib template, versions, mil upgrade, mil check, mil doctor (Phase 6 W-U)"
   LAPP="$ROOT/bench/ztemplatecheck/zlibcheck"
@@ -129,6 +187,7 @@ PY
   check 'ACCEPTED' "$MIL" judge "$LAPP/mil.json"
   check 'Frozen' "$MIL" freeze "$LAPP/mil.json" ci-template-check
   check 'AUDIT' "$MIL" audit "$LAPP/mil.json"
+  check 'client_test|bridge' tests/bridge/run.sh "$LAPP"
   # versions: an app for a newer framework, and one for an unsupported older one, are refused
   VAPP="$ROOT/bench/ztemplatecheck/zvercheck"; cp -a "$LAPP" "$VAPP"; rm -f "$VAPP/spec.lock"
   setver() { python3 -I -c "import json,sys; f=sys.argv[1]; j=json.load(open(f)); j['framework_version']=sys.argv[2]; json.dump(j,open(f,'w'),indent=2)" "$VAPP/mil.json" "$1"; }
@@ -165,6 +224,9 @@ print("mil upgrade: derived sections equal Counter's")
 PY2
   check 'CHECK PASSED' "$MIL" check "$UPG/mil.json"
   legacy
+  # the review page copied from Counter shows another mil.json: it is refused until a new one is made
+  if "$MIL" freeze "$UPG/mil.json" ci-legacy >/dev/null 2>&1; then echo "FAILED: froze a spec that SPEC_REVIEW.md does not show"; exit 1; fi
+  check 'wrote SPEC_REVIEW' "$MIL" review "$UPG/mil.json"
   check 'Frozen' "$MIL" freeze "$UPG/mil.json" ci-legacy
   check 'Applied' "$MIL" upgrade --apply "$UPG/mil.json"
   [ -f "$UPG/spec.lock.v1" ] && [ ! -e "$UPG/spec.lock" ] || { echo "FAILED: mil upgrade did not keep the old lock as spec.lock.v1"; exit 1; }
@@ -188,11 +250,39 @@ PY2
   [ -s "$EXT/zextapp/SPEC_REVIEW.md" ] || { echo "FAILED: mil review wrote no SPEC_REVIEW.md"; exit 1; }
   check 'Frozen' "$MIL" freeze "$EXT/zextapp/mil.json" ci-external-check
   check 'AUDIT' "$MIL" audit "$EXT/zextapp/mil.json"
-  check 'created|wrote' bash -c "cd '$EXT' && '$MIL' init --pure --agent codex Zextpure zextpure"
-  check 'ACCEPTED' "$MIL" judge "$EXT/zextpure/mil.json"
-  check 'Frozen' "$MIL" freeze "$EXT/zextpure/mil.json" ci-external-check
-  check 'AUDIT' "$MIL" audit "$EXT/zextpure/mil.json"
+  # in a repository of its own, with the workflow `mil init` wrote for it
+  git init -q "$EXT/repo"; mkdir "$EXT/repo/rules"
+  export MIL_GIT_URL=https://framework.invalid/mil.git GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$ROOT.insteadOf" GIT_CONFIG_VALUE_0=https://framework.invalid/mil.git
+  check 'created|wrote' bash -c "cd '$EXT/repo' && '$MIL' init --pure --agent codex Zextpure rules/zextpure"
+  check 'ACCEPTED' "$MIL" judge "$EXT/repo/rules/zextpure/mil.json"
+  "$MIL" freeze "$EXT/repo/rules/zextpure/mil.json" ci-external-check > "$EXT/frozen"; cat "$EXT/frozen"
+  check 'mil-audit' tests/bridge/ci.py "$EXT/repo/rules/zextpure" "$(grep -oE '[0-9a-f]{64}' "$EXT/frozen" | head -1)"
+  unset MIL_GIT_URL MIL_GIT_REV GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+fi
+
+if [ $QUICK -eq 0 ] && part fast; then
+  step "10. A fresh fast program (mil init --fast), outside the checkout: its workload, a good idea, a wrong one, audit"
+  FEXT="$(mktemp -d -t mil-ext-XXXXXX)"; FAPP="$FEXT/zfastcheck"
+  trap 'rm -rf "$FEXT"; ! declare -F restore >/dev/null || restore' EXIT
+  export MIL_GIT_URL="$ROOT" MIL_GIT_REV="$(git -C "$ROOT" rev-parse HEAD)"
+  check 'created|Try' "$MIL" init --fast Zfastcheck "$FAPP"
+  check 'expected' python3 -I "$ROOT/tests/native/fast_test.py" "$FAPP"
+  check 'tested|to beat' "$MIL" improve "$FAPP/mil.json" "The plain program"
+  sed -i 's/^  std::string line;/  std::ios::sync_with_stdio(false);\n&/' "$FAPP/native/main.cc"
+  check 'KEPT' "$MIL" improve "$FAPP/mil.json" "Let the C++ streams read in blocks"
+  cp "$FAPP/native/largest_rise.cc" "$FEXT/right.cc"
+  sed -i 's/if (r < lowest) lowest = r;/if (r < lowest) lowest = r, best = 0;/' "$FAPP/native/largest_rise.cc"
+  if "$MIL" improve "$FAPP/mil.json" "Forget the best rise at a new lowest reading" >"$FEXT/log" 2>&1 || ! grep -q 'idea 3 REJECTED before measuring' "$FEXT/log"; then echo "FAILED: a wrong idea was not rejected"; tail -20 "$FEXT/log"; exit 1; fi
+  check 'best version|is version' "$MIL" improve --restore "$FAPP/mil.json"
+  cmp "$FAPP/native/largest_rise.cc" "$FEXT/right.cc" || { echo "FAILED: the best version did not come back"; exit 1; }
+  echo "a wrong idea: rejected, and the best version is back"
+  sed -i 's/Zfastcheck.Spec.largestRise/Zfastcheck.Spec.oldName/' "$FAPP/goal.json"
+  if "$MIL" freeze "$FAPP/mil.json" ci-fast-check >"$FEXT/log" 2>&1 || ! grep -q 'the goal cannot be used' "$FEXT/log" || [ -e "$FAPP/spec.lock" ]; then echo "FAILED: a goal that names no rule was signed"; tail -20 "$FEXT/log"; exit 1; fi
+  sed -i 's/Zfastcheck.Spec.oldName/Zfastcheck.Spec.largestRise/' "$FAPP/goal.json"; echo "a goal that names no rule: not signed"
+  check 'wrote SPEC_REVIEW' "$MIL" review "$FAPP/mil.json"
+  "$MIL" freeze "$FAPP/mil.json" ci-fast-check > "$FEXT/frozen" || { cat "$FEXT/frozen"; exit 1; }
+  check 'proven|measured|AUDIT' "$MIL" audit --lock "$(grep -oE '[0-9a-f]{64}' "$FEXT/frozen" | head -1)" "$FAPP/mil.json"
   unset MIL_GIT_URL MIL_GIT_REV
 fi
 
-printf '\nALL CHECKS PASSED\n'
+[ "$PART" = all ] && printf '\nALL CHECKS PASSED\n' || printf '\nCHECKS PASSED: %s\n' "$PART"

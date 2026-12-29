@@ -1,0 +1,9 @@
+{
+  "goal": "Find the largest rise in each series with as little processor time as possible",
+  "measure": {"name": "cpu_ns_per_reading", "better": "lower"},
+  "limits": [{"name": "peak_memory_mb", "max": 64}],
+  "workload": "goal/workload.py",
+  "answers": {"matches": "AppName.Spec.largestRise", "module": "AppName.Spec.Model", "args": ["u32[]"], "returns": "u32"},
+  "rounds": 40,
+  "min_gain_percent": 3
+}

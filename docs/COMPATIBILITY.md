@@ -44,6 +44,61 @@ and sign-off** (`mil review`, the user's approval, `mil freeze`), as for any spe
 
 ## Release notes
 
+### Unreleased (after 0.7.1)
+These close bypasses, so they apply to every app, whatever its version. No locked file changes: no new
+sign-off, with one exception (the first point). An honest app may still need a change in `impl/`:
+- **The lock must cover the whole spec.** `mil` refuses a spec built from a file that `lock_files` leaves out, from
+  a module outside `<App>.Spec`, or from a package required by path. Adding the file changes `mil.json`: such an
+  app needs a new review and sign-off. The other rules here need none.
+- **The implementation's lakefile only declares** (`package`, `lean_lib`, `lean_exe` with literal
+  fields; no `srcDir`). C code or build logic moves to a dependency of the spec package.
+- **No code-swapping features in `impl/`**: `@[csimp]`, `@[implemented_by]` and `@[export]` nowhere;
+  `@[extern]`, `@[init]`, `unsafe`, `partial` and `opaque` only in the shell (the first two not in modules
+  the oracle uses). Before, only code that verified functions visibly used was checked, and several variants passed.
+- **No `import Lean` in `impl/`**, directly or through a dependency (`Std` and `Lean.Data.Json` are fine).
+- **Two honest patterns are refused outside the shell**: `deriving Repr, BEq, Hashable` on a type nested in a
+  `List` of itself, and `@[irreducible]` on a structurally recursive function (GUIDE.md has the ways round).
+- **One executable per root**: `mil` reads which programs are the shell and the oracle from the
+  declarations, so a comment, another source folder or a shared `exeName` cannot substitute one.
+- **Verified code may not import the shell through a helper either**, and every definition in `impl/`, not only
+  every theorem, must be free of `sorry` and extra axioms.
+- **The self-test stops and kills `serve`** twice in each command sequence and starts it again on the same
+  directory. `serve` must answer and flush each line before it reads the next, and an answered command must be on disk.
+- **The self-test changes every file the shell is built from**, not only `Shell.lean` and `Text.lean` (the
+  modules the audit verifies excepted). An app with more shell files may have new survivors to explain in `TRUST.md`.
+- **`mil audit` works on a clean copy** and leaves the app's own folders alone. It reads the locked files,
+  `SpecCritic/`, `impl/`, `bridge/` and the `.md` files beside `mil.json`; links are refused. Dependencies are fetched
+  again at the locked commits: the framework from `mil`'s own checkout when that has the commit, anything else from
+  the network. The programs it built are in `.lake/audited`: use those, not an older build in `impl/.lake`.
+- **The spec's and the bridge's lakefiles follow the same rules as `impl/`'s**, `packagesDir` is the shared
+  `.lake/packages` or absent, and only the framework's own packages may be required by path.
+- **The audit builds and tests `bridge/`** when there is one. `bridge/lake-manifest.json` is not read.
+- **`mil freeze` refuses a spec that differs from the one `SPEC_REVIEW.md` shows.** Run `mil review` again after any
+  change to a locked file. A page from an earlier `mil` has to be made again.
+- New: parts in C and C++ (`native/`, `mil native`), a signed goal (`goal.json`), `mil bench` and `mil improve`
+  (docs/OPTIMIZE.md). Apps without them need nothing.
+- **An implementation may not define `ToJson` or `FromJson` for the library's own types**, such as `Int`.
+- **The shell may not use unproven code from a verified module** (such as `Core.lean`). Move it to a shell file.
+- **`impl/lean-toolchain` must name the same Lean as the spec's.**
+- **The bridge protocol**: a reply repeats the request's `id`, and unknown fields are refused. `Main.lean` calls
+  functions by the spec's names. An app made from the earlier template copies the new `bridge/` files.
+- `mil init` accepts only letters and digits in an app's name.
+- **The verdict names programs nobody checked** (`PROGRAM NOT CHECKED: …`): any executable of a pure app or library,
+  and any besides the shell and the oracle.
+- Builds, the proof check, the audit and the self-test run the implementation's code in a sandbox (`bwrap`).
+- **A workload can read its `<inputs>` only once**, like the answers, and has to do so before it starts the program.
+- **`mil check` and `mil freeze` try the goal**: `goal.json` has to name a rule that exists, with the right types. They warn
+  about a workload that repeats its questions.
+- `mil init` refuses names that are words of the Lean language, such as `End`.
+- New: `mil init --fast`, a small working example of a fast program.
+- New: `mil build`. A dependency may use `lakefile.toml`.
+- **The bridge is tested by `mil`'s own test.** `bridge/lakefile.lean` must be the one `mil init` writes. The verdict says
+  `NOT SIGNED` for `bridge/Check.lean`, `bridge/cases.py` and `REQUIREMENTS.md` if they are not in `lock_files`. The
+  templates now list them. An app that is already frozen still passes; adding them needs a new sign-off.
+- **`TRUST.md`**: a status starts with Proven, Tested, Measured, Checked at build time or Trusted, and every requirement
+  stated in `REQUIREMENTS.md` has a row.
+- **A condition (`when`) in `native.json` must be a definition of the frozen spec.**
+
 ### 0.7.1 (Phase 6 W2)
 One bypass closed, found by the W2 red team (`relock-weakened-obligation`):
 - **Lock id.** `mil freeze` prints the lock id (the sha256 of `spec.lock`); `mil audit --lock <id>`
@@ -84,6 +139,6 @@ The first versioned release. Audit-contract changes, all of which apply to apps 
 
 ## Making a release (maintainers)
 1. Update `VERSION` and this file's release notes (every audit-contract change).
-2. If old apps no longer meet the contract, raise `minSupported` in `cli/Mil/Main.lean`.
+2. If old apps no longer meet the contract, raise `minSupported` in `cli/Mil/Config.lean`.
 3. `tests/all.sh` green.
 4. Commit, tag `v<version>`, push the tag.

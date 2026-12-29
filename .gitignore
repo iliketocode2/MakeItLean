@@ -2,3 +2,4 @@
 .claude/worktrees/
 __pycache__/
 bench/verina/runs/
+.mil/

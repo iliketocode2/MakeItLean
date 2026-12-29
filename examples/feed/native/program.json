@@ -1,0 +1,13 @@
+{
+  "name": "feedd",
+  "sources": [
+    "main.cc",
+    "feed.cc",
+    "follows.cc",
+    "render.cc"
+  ],
+  "flags": [
+    "-O2",
+    "-std=c++20"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "goal": "Answer feed requests with as little processor time as possible",
+  "measure": {"name": "cpu_us_per_request", "better": "lower"},
+  "limits": [{"name": "peak_memory_mb", "max": 64}, {"name": "start_ms", "max": 500}],
+  "workload": "goal/workload.py",
+  "answers": {
+    "matches": "Feed.Spec.answers",
+    "module": "Feed.Spec.Model",
+    "args": ["u32[]", "u32[]", "u32[]", "u32[]", "u32[]", "u32[]"],
+    "returns": "u32[]"
+  },
+  "rounds": 10,
+  "min_gain_percent": 3,
+  "machine": "Intel(R) Core(TM) Ultra 9 288V"
+}

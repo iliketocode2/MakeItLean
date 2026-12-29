@@ -4,8 +4,9 @@ import MakeItLean.Gates
 # Spec review generation (Stage 2)
 
 `#spec_review Pfx "SPEC_REVIEW.md"` writes the side-by-side review: for every declaration under
-`Pfx`, in source order, its English doc, its Lean signature and its status. Statuses come from the
-elaborated environment (`collectAxioms`), not from parsing source text.
+`Pfx`, in source order, its English doc, its Lean statement (a theorem) or full definition (anything
+else, from the source) and its status. Statuses come from the elaborated environment (`collectAxioms`),
+not from parsing source text. `mil review` adds the locked sources in full.
 -/
 
 open Lean Elab Command Meta
@@ -15,6 +16,21 @@ namespace MakeItLean
 /-- Strip surrounding whitespace (`String.trim` is gone in Lean 4.36). -/
 def trimS (s : String) : String :=
   String.ofList ((s.toList.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace).reverse
+
+/-- A declaration's own text in its source file, from its keyword on (its doc comment is shown apart). -/
+def sourceOf (lines : Array String) (r : DeclarationRange) : String := Id.run do
+  let ls := (lines.extract (r.pos.line - 1) r.endPos.line).toList
+  let isDoc := ls.head?.any fun l => (trimS l).startsWith "/--"
+  let ls := if !isDoc then ls else match ls.dropWhile fun l => (l.splitOn "-/").length == 1 with
+    | [] => []
+    | l :: r => -- the declaration may start on the line where the comment ends
+      let after := trimS ("-/".intercalate ((l.splitOn "-/").drop 1))
+      if after.isEmpty then r else after :: r
+  return "\n".intercalate ls
+
+/-- A doc comment as plain text of the page: it cannot open an HTML comment or a code block that hides what follows. -/
+def pageText (s : String) : String :=
+  ((s.replace "&" "&amp;").replace "<" "&lt;").replace "```" "'''" |>.replace "~~~" "'''"
 
 /-- The review's status line for a declaration. -/
 def statusOf (holes : Array Name) (n : Name) (ci : ConstantInfo) : CommandElabM String := do
@@ -47,11 +63,15 @@ elab "#spec_review " pfx:ident path:str : command => do
     let doc0 : String := trimS ((← findDocString? env n).getD "(no doc)")
     let doc : String := if doc0.startsWith "English:" then trimS (doc0.drop 8).toString else doc0
     let sigF ← liftTermElabM <| PrettyPrinter.ppSignature n
-    let sig : String := sigF.fmt.pretty
+    -- a definition is what its body says; a theorem is its statement
+    let sig : String ← if ci matches .thmInfo _ then pure sigF.fmt.pretty else do
+      let some r ← findDeclarationRanges? n | pure sigF.fmt.pretty
+      let file : System.FilePath := (m.toString (escape := false)).replace "." "/" ++ ".lean"
+      pure (sourceOf ((← IO.FS.readFile file).splitOn "\n").toArray r.range)
     let st ← statusOf holes n ci
     if st == "Proven" then nProven := nProven + 1
     if st.startsWith "**Obligation" then nObl := nObl + 1
-    out := out ++ s!"\n### `{n}`\n\n{doc}\n\n" ++ (if st.isEmpty then "" else s!"*Status:* {st}\n\n") ++
+    out := out ++ s!"\n### `{n}`\n\n{pageText doc}\n\n" ++ (if st.isEmpty then "" else s!"*Status:* {st}\n\n") ++
       s!"```lean\n{sig}\n```\n"
   out := out ++ s!"\n---\nTheorems proven: {nProven}. Obligations for the implementation: {nObl}. Holes: {holes.size}.\n"
   IO.FS.writeFile path.getString out

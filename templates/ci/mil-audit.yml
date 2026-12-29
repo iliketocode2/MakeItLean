@@ -1,0 +1,73 @@
+# Audits AppName, its bridge included, on every push and pull request, and keeps the audited programs.
+#
+# To switch it on:
+#   1. Copy this file to .github/workflows/ at the top of your repository, as mil-audit-AppName.yml.
+#   2. In the repository's settings, under Secrets and variables > Actions > Variables, add
+#      MIL_LOCK_AppName with the lock id `mil freeze` printed. Whoever may push to the repository may change a
+#      variable, so compare the id in the log with the one you kept.
+#   3. Protect it: whoever can change this file can switch the check off. Require this check and a
+#      review by a person before merging, with CODEOWNERS on .github/, this app's spec and bridge/.
+#
+# The framework commit is named here, not read from the app, so that a change to the app cannot choose
+# the program that checks it. After `mil upgrade`, update MIL_REV too.
+name: mil audit (AppName)
+
+on:
+  push:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+env:
+  APP: "APP_PATH"  # from the top of the repository
+  MIL_URL: MIL_FRAMEWORK_URL
+  MIL_REV: MIL_FRAMEWORK_REV
+  LOCK: ${{ vars.MIL_LOCK_AppName }}
+
+jobs:
+  audit:
+    name: mil audit (AppName)  # the check to require: each app needs a name of its own
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Lean and the sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap python3 g++
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build mil
+        run: |
+          git clone -q "$MIL_URL" "$RUNNER_TEMP/MakeItLean"
+          git -C "$RUNNER_TEMP/MakeItLean" checkout -q "$MIL_REV"
+          (cd "$RUNNER_TEMP/MakeItLean/cli" && lake build)
+          echo "MIL_HOME=$RUNNER_TEMP/MakeItLean" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/MakeItLean/cli/.lake/build/bin" >> "$GITHUB_PATH"
+
+      - name: Audit
+        run: |
+          if git ls-files | grep -E '(^|/)[.]lake/'; then echo "Build output (.lake/) is committed: nobody can review it"; exit 1; fi
+          if [ -z "$LOCK" ]; then echo "Set the repository variable MIL_LOCK_AppName to the signed-off lock id (GitHub gives no variables to pull requests from forks)"; exit 1; fi
+          mil audit --lock "$LOCK" "$APP/mil.json"
+
+      - name: Pack the audited programs
+        run: |
+          cd "$APP/.lake/audited" 2>/dev/null || { echo "no programs in this app"; exit 0; }
+          cat SHA256SUMS
+          tar -czf "$RUNNER_TEMP/AppName-bridge.tgz" --exclude=SHA256SUMS *
+
+      # the program to deploy: exactly the one the audit built and tested. In an archive, because a plain download loses
+      # the permission to run it. Deploy only from a run on your protected branch.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppName-bridge
+          path: ${{ runner.temp }}/AppName-bridge.tgz
+          if-no-files-found: ignore

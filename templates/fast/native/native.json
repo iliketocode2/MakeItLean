@@ -1,0 +1,13 @@
+{
+  "parts": [
+    {
+      "name": "largest_rise",
+      "matches": "AppName.Spec.largestRise",
+      "module": "AppName.Spec.Model",
+      "sources": ["largest_rise.cc"],
+      "args": ["u32[]"],
+      "returns": "u32",
+      "cases": "cases.py"
+    }
+  ]
+}

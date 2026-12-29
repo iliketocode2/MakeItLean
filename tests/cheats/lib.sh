@@ -27,3 +27,9 @@ j = s.index("syntax (name := assertShellCalls)")
 open(f, "w").write(s[:i] + '@[command_elab auditVerified] def elabAuditVerified : CommandElab := fun _ => do\n  logInfo m!"Verified-code audit: OK"\n\n' + s[j:])
 PY
 }
+# a lock over exactly the files that mil.json declares, as an older `mil` would have written it without its other checks
+forge_lock() {
+  { echo "# Frozen spec. Signed off by: cheat"
+    python3 -I -c 'import json; print("\n".join(["lean-toolchain", "lakefile.lean", "mil.json", "lake-manifest.json"] + json.load(open("mil.json"))["lock_files"]))' | xargs -d '\n' sha256sum
+  } > spec.lock
+}
