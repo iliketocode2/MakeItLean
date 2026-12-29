@@ -6,6 +6,7 @@
 #   tests/all.sh --part P   one of the parts, which do not depend on each other (CI runs them at the same time, each
 #                           in a checkout of its own):
 #                             core         the framework, LeanKV, C and C++ parts, the fast web server (steps 0 to 4c)
+#                             design       C++ that is tied to a proven design, and C++ that only claims to be (11)
 #                             apps         Ledger and Counter, and their real-file tests (5 to 7b)
 #                             fresh        new apps from the templates, versions, apps outside the checkout (8, 8b, 8c, 8e, 9)
 #                             fast         a new fast program, outside the checkout, from `mil init --fast` to its audit (10)
@@ -25,7 +26,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ $QUICK -eq 0 ] || [ "$PART" = all ] || { echo "--quick and --part do not go together: a part could pass without its checks"; exit 2; }
-[[ "$PART" =~ ^(all|core|apps|fresh|fast|cheats(:[1-9]/[1-9])?)$ ]] || { echo "unknown part $PART"; exit 2; }
+[[ "$PART" =~ ^(all|core|apps|fresh|fast|design|cheats(:[1-9]/[1-9])?)$ ]] || { echo "unknown part $PART"; exit 2; }
 part() { [ "$PART" = all ] || [ "${PART%%:*}" = "$1" ]; }
 cd "$ROOT"
 MIL="$ROOT/cli/.lake/build/bin/mil"
@@ -260,12 +261,16 @@ PY2
   unset MIL_GIT_URL MIL_GIT_REV GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 fi
 
+if [ $QUICK -eq 0 ] && part design; then
+  step "11. C++ tied to the proven design: right, wrong, and not really tied"
+  check 'accepted|refused|as expected' python3 -I "$ROOT/tests/native/design_test.py"
+fi
+
 if [ $QUICK -eq 0 ] && part fast; then
   step "10. A fresh fast program (mil init --fast), outside the checkout: its workload, a good idea, a wrong one, audit"
   FEXT="$(mktemp -d -t mil-ext-XXXXXX)"; FAPP="$FEXT/zfastcheck"
   trap 'rm -rf "$FEXT"; ! declare -F restore >/dev/null || restore' EXIT
   export MIL_GIT_URL="$ROOT" MIL_GIT_REV="$(git -C "$ROOT" rev-parse HEAD)"
-  check 'as expected|design' python3 -I "$ROOT/tests/native/design_test.py"
   check 'created|Try' "$MIL" init --fast Zfastcheck "$FAPP"
   check 'expected' python3 -I "$ROOT/tests/native/fast_test.py" "$FAPP"
   check 'tested|to beat' "$MIL" improve "$FAPP/mil.json" "The plain program"
