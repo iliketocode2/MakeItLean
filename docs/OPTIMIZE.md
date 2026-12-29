@@ -28,6 +28,7 @@ slowly. Add `std::ios::sync_with_stdio(false);` as the first line of `main()` in
 `native/largest_rise.cc` on purpose and see it rejected.
 
 To put your own rule in its place, change these files in this order. Your agent can do it; you approve the first three.
+On the way, `mil judge mil.json` tries only the proof, and `mil native mil.json` only the C++.
 
 | File | What to write |
 |---|---|
@@ -38,11 +39,17 @@ To put your own rule in its place, change these files in this order. Your agent 
 | `MyProg/Spec/Properties.lean`, `MyProg/SpecCritic/` | the worked examples as `#guard` lines, facts that show that the rule says what you mean, wrong designs |
 | `impl/MyProgImpl/`, `impl/fill.json` | the design, its proof, and which name fills which hole |
 | `mil.json` | `holes` and `obligations`: the new names |
-| `native/` | the C or C++. `native.json` lists the functions, `program.json` the sources, `cases.py` special inputs |
+| `native/` | the C or C++. `native.json` lists the functions, `program.json` the sources, `cases.py` special inputs. Delete `largest_rise.cc` |
 | `TRUST.md` | what each requirement rests on |
 
-After the change, delete `IMPROVEMENTS.md`: it is about the example. Run `mil check mil.json` until it passes, then
-`mil review`, and sign with `mil freeze`.
+After the change, delete `IMPROVEMENTS.md`: it is about the example. Then:
+```bash
+mil check mil.json                 # until it passes. It also tries the goal: the rule it names, its types, repeated questions
+mil bench mil.json                 # right answers, and how fast for now
+mil review mil.json                # writes SPEC_REVIEW.md: read it
+mil freeze mil.json "your name"    # signs the rule and the goal
+```
+To change something you signed, move `spec.lock` away (to `spec.lock.old`, say) and do the last two steps again.
 
 The sections below explain each step, with the larger example.
 
@@ -72,6 +79,13 @@ definition for the right answers and passes them to `run <program> <inputs> <ans
 every answer, and prints `{"wrong": 0, "measures": {…}}`. A program with a wrong answer gets no score. `<answers>` can be
 read only once, so that the program cannot look there: read all of it before you start the program.
 
+`inputs` prints one question on each line: the arguments in order, with one space between them, and an array as `[3,1,4]`
+without spaces. For a rule that takes an array and a number, that is `[3,1,4] 2`. The answers arrive in the same form, one
+on each line. The types are `u8` to `u64`, `i64` and `bool`, and arrays of them, such as `u32[]`.
+
+`<inputs>` can be read only once, too: a program that sees the questions early could work out the answers before the
+clock starts.
+
 Think about these before you sign:
 - **Is the workload like real use?** The program will become good at exactly this.
 - **Could a program win without being better?** By keeping old answers, by doing its work before the clock starts, or in
@@ -98,6 +112,17 @@ must match:
             "sources": ["feed.cc", "feed.hh"], "args": ["u32[]", "u32[]", "u32[]", "u32"], "returns": "u32[]",
             "capacity": [0, 20], "cases": "cases.py"}]}
 ```
+
+A C function gets an array as a pointer and a length. If its result is an array, it writes that to memory it is given and
+returns how many elements it wrote:
+
+```c
+size_t feed_once(const uint32_t *authors, size_t n_authors, const uint32_t *times, size_t n_times,
+                 const uint32_t *follows, size_t n_follows, uint32_t before, uint32_t *out, size_t capacity);
+```
+
+`capacity` in `native.json` says how much room it gets: `[0, 20]` is 0 for each element passed, plus 20. For one result
+for each element, write `[1, 0]`. `mil native` writes the exact prototype to `native/mil_native.h`.
 
 `mil native mil.json` then
 1. runs the function on thousands of random inputs and compares each result with Lean's. A few arrays have 5,000, 20,000

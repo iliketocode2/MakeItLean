@@ -62,6 +62,13 @@ def specDigest (cfg : Config) (base : FilePath) : IO String := do
     h.putStr sums; h.flush
     return ((← capture "sha256sum" #[f.toString]).takeWhile (· != ' ')).toString
 
+/-- The goal (`goal.json`), before it is signed and in `mil check`: the rule it names exists, has the types it says, and
+answers the questions of the workload. -/
+def goalStep (base : FilePath) : IO Unit := do
+  unless ← (base / "goal.json").pathExists do return
+  let child ← IO.Process.spawn { cmd := "python3", args := #["-I", ((← milHome) / "tools" / "bench.py").toString, "goal", base.toString] }
+  unless (← child.wait) == 0 do die "the goal cannot be used as it stands (see above): correct goal.json or its workload"
+
 /-- What `mil review` writes before the hash. -/
 def digestLine : String := "Shows the spec with hash "
 
@@ -69,10 +76,11 @@ def digestLine : String := "Shows the spec with hash "
 def freeze (cfgPath : FilePath) (who : String) : IO Unit := do
   let cfg ← loadConfig cfgPath
   let base := cfgPath.parent.getD "."
-  if ← (base / "spec.lock").pathExists then die "spec.lock exists: the spec is frozen; changes need a new sign-off"
+  if ← (base / "spec.lock").pathExists then die "spec.lock exists: the spec is frozen. To sign a changed spec, the person who signs moves spec.lock away (say, to spec.lock.old), runs `mil review`, reads the page, and runs `mil freeze` again"
   checkSpecLakefile base
   buildSpec base
   lockCovers cfg base
+  goalStep base
   let page := base / "SPEC_REVIEW.md"
   if ← page.pathExists then
     unless ((← IO.FS.readFile page).splitOn (digestLine ++ (← specDigest cfg base))).length > 1 do
@@ -105,7 +113,7 @@ def checkLock (cfgPath : FilePath) (expected : Option String := none) (inCopy : 
   let (stdin, child) ← child.takeStdin
   stdin.putStr body; stdin.flush
   let rc ← child.wait
-  unless rc == 0 do die "spec.lock MISMATCH: the frozen spec was changed"
+  unless rc == 0 do die "spec.lock MISMATCH: the frozen spec was changed (the files are named above). Undo the change; or, if it is wanted, the person who signs moves spec.lock away and signs again: `mil review`, then `mil freeze`"
   -- `sha256sum --check` verifies only the lines present. Deleting a file's line from spec.lock
   -- and then editing that file would pass it, so the lock must also cover exactly the files
   -- mil.json declares. mil.json itself is always in that set, and its hash was just checked, so

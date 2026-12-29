@@ -24,6 +24,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+[ $QUICK -eq 0 ] || [ "$PART" = all ] || { echo "--quick and --part do not go together: a part could pass without its checks"; exit 2; }
 [[ "$PART" =~ ^(all|core|apps|fresh|fast|cheats(:[1-9]/[1-9])?)$ ]] || { echo "unknown part $PART"; exit 2; }
 part() { [ "$PART" = all ] || [ "${PART%%:*}" = "$1" ]; }
 cd "$ROOT"
@@ -275,6 +276,9 @@ if [ $QUICK -eq 0 ] && part fast; then
   check 'best version|is version' "$MIL" improve --restore "$FAPP/mil.json"
   cmp "$FAPP/native/largest_rise.cc" "$FEXT/right.cc" || { echo "FAILED: the best version did not come back"; exit 1; }
   echo "a wrong idea: rejected, and the best version is back"
+  sed -i 's/Zfastcheck.Spec.largestRise/Zfastcheck.Spec.oldName/' "$FAPP/goal.json"
+  if "$MIL" freeze "$FAPP/mil.json" ci-fast-check >"$FEXT/log" 2>&1 || ! grep -q 'the goal cannot be used' "$FEXT/log" || [ -e "$FAPP/spec.lock" ]; then echo "FAILED: a goal that names no rule was signed"; tail -20 "$FEXT/log"; exit 1; fi
+  sed -i 's/Zfastcheck.Spec.oldName/Zfastcheck.Spec.largestRise/' "$FAPP/goal.json"; echo "a goal that names no rule: not signed"
   check 'wrote SPEC_REVIEW' "$MIL" review "$FAPP/mil.json"
   "$MIL" freeze "$FAPP/mil.json" ci-fast-check > "$FEXT/frozen" || { cat "$FEXT/frozen"; exit 1; }
   check 'proven|measured|AUDIT' "$MIL" audit --lock "$(grep -oE '[0-9a-f]{64}' "$FEXT/frozen" | head -1)" "$FAPP/mil.json"

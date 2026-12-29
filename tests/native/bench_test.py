@@ -209,6 +209,16 @@ def repair_that_is_wrong(app):
     return code == 0 and code2 == 1 and [x[3] for x in r] == ["start", "rejected"] and "wanted" in r[1][4] and bench.version(bench.best(app)) == v, out + out2 + str(r)
 
 
+def goal_not_usable(app):
+    """What `mil check` and `mil freeze` ask: a goal that names no rule, or the wrong types, is refused; repeats are pointed out."""
+    said = [bench_py(app, "goal")]
+    for a, b in (('"matches": "Feed.Spec.answers"', '"matches": "Feed.Spec.oldName"'), ('"returns": "u32[]"', '"returns": "u32"')):
+        edit(app, "goal.json", a, b); said.append(bench_py(app, "goal")); edit(app, "goal.json", b, a)
+    edit(app, "goal/workload.py", "    rng = random.Random(seed)\n", "    rng = random.Random(1)\n"); said.append(bench_py(app, "goal"))
+    (c0, good), (c1, stale), (c2, types), (c3, same) = said
+    return (c0, c1, c2, c3) == (0, 1, 1, 0) and "WARNING" not in good.replace("not signed off", "") .replace("WARNING: the goal is", "") and "oldName" in stale and "which is not u32" in types and "same questions for every seed" in same, str(said)
+
+
 def luck(_):
     """Between equal programs, the interval must exclude zero in about 1 of 100 series, not more."""
     rng = random.Random(1)
@@ -221,7 +231,8 @@ CASES = [("a faster program is better", better), ("a slower one is worse", worse
          ("the log: start, dead end, rejected, restore", the_log), ("equal programs", luck),
          ("work done by another process counts", helpers), ("keeping old responses does not pay", remembers), ("a best version that has become wrong", the_best_is_wrong),
          ("an included file is part of the version", included), ("restore loses nothing", restores), ("one bad run", one_bad_run),
-         ("the program cannot read the answers", answers_out_of_sight), ("a repair that is wrong is rejected", repair_that_is_wrong)]
+         ("the program cannot read the answers", answers_out_of_sight), ("a repair that is wrong is rejected", repair_that_is_wrong),
+         ("a goal that cannot be used", goal_not_usable)]
 
 
 def run(case):

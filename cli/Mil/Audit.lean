@@ -381,11 +381,12 @@ def trustRules (cfg : Config) (base : FilePath) : IO Unit := do
     unless missing.isEmpty do
       bad := bad.push s!"REQUIREMENTS.md states {", ".intercalate (missing.map (s!"R{·}"))}, but no row says what {if missing.length == 1 then "it rests" else "they rest"} on"
   if bad.isEmpty then IO.println s!"Trust rules: OK ({rows.length} rows)"
-  else die s!"Trust rules FAILED:\n{"\n".intercalate bad.toList}"
+  else die s!"Trust rules FAILED (TRUST.md):\n{"\n".intercalate bad.toList}"
 
 /-- Every mutant that survived the self-test is named in `TRUST.md` (`Shell.lean:21`), so the
 auditor has explained it (apps with an `audit` section). -/
 def survivorsExplained (cfg : Config) (base : FilePath) : IO Unit := do
+  if cfg.pure then return  -- (no shell, so no self-test: `mil native` lists the bugs it did not notice in C and C++)
   let text ← IO.FS.readFile (base / "TRUST.md")
   let mut bad := #[]
   unless cfg.pure do
@@ -522,9 +523,10 @@ def check (cfgPath : FilePath) : IO Unit := do
   frameworkCheck cfg base
   lockCovers cfg base  -- before Lake runs anything
   let proven ← sharedSteps cfg cfgPath base (paranoid := false) (inCopy := false)
+  goalStep base
   let proven := proven ++ (← nativeStep base false)
   for l in proven do IO.println l
-  IO.println ("CHECK PASSED (a development check, not a release audit: no lock, no --paranoid comparator, no self-test, and neither the bridge nor the goal is tried; run `mil audit`)" ++ (← uncheckedPrograms cfg base))
+  IO.println ("CHECK PASSED (a development check, not a release audit: no lock, no --paranoid comparator, no self-test, the bridge is not tried, and the program is not run or measured; run `mil audit`)" ++ (← uncheckedPrograms cfg base))
 
 /-- Git settings under which this framework's commits come from its own checkout (`mil`'s) instead of the
 network: the same commits, whatever their address, because a commit's name is the hash of its content. -/

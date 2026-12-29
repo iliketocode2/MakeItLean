@@ -153,6 +153,12 @@ def init (name dir : String) (template : String := "app") (agent : Option String
     die s!"{name}: an app's name is made of letters and digits, a letter first (such as InvoiceSplit)"
   if ["Lean", "Lake", "Init", "Std", "Main", "Serve", "Check", "MakeItLean", "LeanKV", "LeanKVImpl", "AppName"].contains name then
     die s!"{name} is the name of a module the app uses: choose another"
+  -- in lower case it is also a word of the lakefiles
+  if ["abbrev", "at", "axiom", "by", "class", "def", "deriving", "do", "else", "end", "example", "export", "extends", "extern", "for", "from",
+      "fun", "have", "if", "import", "in", "inductive", "infix", "instance", "let", "macro", "match", "module", "mutual", "namespace",
+      "notation", "opaque", "open", "package", "partial", "post", "prefix", "prelude", "private", "protected", "public", "require", "return",
+      "script", "section", "set", "show", "structure", "syntax", "target", "then", "theorem", "universe", "variable", "where", "with"].contains name.decapitalize then
+    die s!"{name} is a word of the Lean language: choose another name"
   IO.FS.createDirAll ((FilePath.mk dir).parent.getD ".")
   run "cp" #["-r", tmpl.toString, dir]
   -- the parts of `bridge/` that are the same for every app
@@ -189,10 +195,11 @@ def init (name dir : String) (template : String := "app") (agent : Option String
     IO.FS.writeFile (oraclePath cfg dir) (oracleSource cfg s)
   let how := if inside then "framework by relative path" else s!"framework from {url} at {rev.take 12}"
   IO.println s!"created {dir} (spec package; implementation in {dir}/impl; {how}). Next: write REQUIREMENTS.md (Stage 0)."
+  let config := if dir.contains ' ' then s!"\"{dir}/mil.json\"" else s!"{dir}/mil.json"
   if template == "fast" then IO.println s!"Try the example first, before you change anything:
-  mil improve {dir}/mil.json \"The plain program\"        # test it, measure it: the version to beat
+  mil improve {config} \"The plain program\"        # test it, measure it: the version to beat
 Then add `std::ios::sync_with_stdio(false);` as the first line of main() in {dir}/native/main.cc, and
-  mil improve {dir}/mil.json \"Read in blocks\"           # is it still right, and is it faster?
+  mil improve {config} \"Read in blocks\"           # is it still right, and is it faster?
 How to put your own rule in its place: {root}/docs/OPTIMIZE.md"
   if let some a := agent then
     if inside then IO.println "--agent: inside the checkout the repository's own AGENTS.md and .claude/ apply; nothing written"

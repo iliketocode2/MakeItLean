@@ -106,7 +106,9 @@ def getFills (j : Json) (k : String) (fill : Option Json) (fillPath : FilePath) 
       let some m := (f.getObjVal? k).toOption | die s!"{fillPath}: missing \"{k}\""
       match m.getObjValAs? String n with
       | .ok t => pure (n, t)
-      | .error _ => die s!"{fillPath}: {k}.{n}: no term"
+      | .error _ =>
+        let has := match m with | .obj o => ", ".intercalate (o.foldl (fun (l : List String) (n : String) (_ : Json) => l ++ [n]) []) | _ => "nothing"
+        die s!"mil.json lists {n} in `{k}`, but {fillPath} has no term for it (it has: {has}). Is it the old name in one of the two?"
   | _ => die s!"mil.json: {k}: expected an array of names (or a legacy object)"
 
 def loadConfig (path : FilePath) : IO Config := do

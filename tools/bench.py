@@ -22,6 +22,7 @@ The workload is locked too. It is called in two ways, in the sandbox:
     bench.py improve <app> --idea "..."      the same, then keep or reject the change, and write that to IMPROVEMENTS.md
              [--correct]  this change repairs an error: if it passes every test, it is the best version, however fast
     bench.py audit <app> --out DIR           right answers and within the limits? Leaves the program in DIR
+    bench.py goal <app>                      can the goal be used as it stands? (`mil check` and `mil freeze` ask this)
     bench.py restore <app>                   put the best version back (all of native/ is saved in .mil/before-restore/ first)
 
 Every version that was tried stays in .mil/versions/<version>, and nothing there is overwritten.
@@ -168,6 +169,28 @@ def last_json(out):
     return None
 
 
+def typed(goal, line, answer):
+    """The question and its answer have the types that goal.json says."""
+    a = goal["answers"]
+    def ok(text, t):
+        try: x = json.loads(text)
+        except ValueError: return False
+        each = lambda v: type(v) is int and native.RANGE[t.removesuffix("[]")][0] <= v <= native.RANGE[t.removesuffix("[]")][1]
+        return isinstance(x, list) and all(map(each, x)) if t.endswith("[]") else type(x) is bool or each(x) if t == "bool" else each(x)
+    words = line.split(" ")
+    need(len(words) == len(a["args"]) and all(map(ok, words, a["args"])), f"the workload's `inputs` printed {native.short(line)!r}, which is not {' '.join(a['args'])} as goal.json's `answers` says: one line for each question, one space between arguments, arrays as [1,2] without spaces")
+    need(ok(answer, a["returns"]), f"goal.json: answers: {a['matches']} gave {native.short(answer)}, which is not {a['returns']}")
+
+
+def usable(goal, app, tmp):
+    """Before the goal is signed: the rule it names exists and answers the workload's questions, and these are new each time."""
+    one, two = prepare(goal, app, 2, tmp)
+    lines = one[1]
+    if set(lines) == set(two[1]): print("WARNING: the workload asks the same questions for every seed, so a program that knows the answers beforehand looks fast. Use the seed")
+    if len(lines) - len(set(lines)) > len(lines) / 10: print(f"WARNING: the workload repeats itself: {len(lines)} questions, {len(set(lines))} different ones. A program that keeps old answers looks fast on it")
+    print(f"goal: {goal['answers']['matches']} answers the workload's questions ({len(lines)} a round). Not checked: that the workload is like real use")
+
+
 def prepare(goal, app, rounds, tmp):
     """For every round, new inputs and the answers of the Lean definition."""
     script = os.path.join(app, goal["workload"])
@@ -185,6 +208,7 @@ def prepare(goal, app, rounds, tmp):
     where, answers = parts[0][0], [x for _, a in parts for x in a]
     files, _ = native.locked(app)
     need(where.replace(".", "/") + ".lean" in files, f"goal.json: {goal['answers']['matches']} is defined in {where}, which the sign-off does not cover")
+    for l, x in zip(all_lines, answers): typed(goal, l, x)
     need(len(set(answers)) > 1, "goal.json: every right answer is the same, so a wrong program could not be told from a right one")
     out, at = [], 0
     for s, n in zip(seeds, sizes): out.append((s, all_lines[at:at + n], answers[at:at + n])); at += n
@@ -333,7 +357,7 @@ def machine(goal):
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("mode", choices=["bench", "improve", "restore", "audit"]); a.add_argument("app")
+    a = argparse.ArgumentParser(); a.add_argument("mode", choices=["bench", "improve", "restore", "audit", "goal"]); a.add_argument("app")
     a.add_argument("--idea"); a.add_argument("--against"); a.add_argument("--out"); a.add_argument("--correct", action="store_true"); a = a.parse_args()
     app = os.path.abspath(a.app)
     try:
@@ -341,6 +365,7 @@ def main():
             if a.mode == "restore":
                 restore(app); return
             goal, frozen = load_goal(app)
+            if a.mode == "goal": usable(goal, app, tmp); return
             if a.mode != "audit": machine(goal)
             if not frozen: print("WARNING: the goal is not signed off (no spec.lock)")
             v = version(app)
