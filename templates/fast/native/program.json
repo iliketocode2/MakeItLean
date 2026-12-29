@@ -1,0 +1,5 @@
+{
+  "name": "appname",
+  "sources": ["main.cc", "largest_rise.cc"],
+  "flags": ["-O2", "-std=c++20"]
+}

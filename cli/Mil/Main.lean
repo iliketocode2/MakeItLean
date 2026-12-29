@@ -3,7 +3,7 @@ import Mil.Upgrade
 /-!
 # `mil` — the MakeItLean CLI
 
-    mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir>
+    mil init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir>
                                       create an app from templates/app (on the LeanKV substrate),
                                       templates/pure (one pure function) or templates/lib (a
                                       library of related functions, each equal to a reference)
@@ -58,7 +58,7 @@ def buildCmd (cfgPath : FilePath) (targets : List String) : IO Unit := do
   unless ← sol.pathExists do solution cfgPath
   implLake cfg base (#["build"] ++ targets.toArray)
 
-def usage : String := "usage: mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|native|audit <mil.json> | build <mil.json> [target…] | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | bench <mil.json> [dir] | improve <mil.json> <idea> | improve --correct <mil.json> <why> | improve --restore <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
+def usage : String := "usage: mil init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|native|audit <mil.json> | build <mil.json> [target…] | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | bench <mil.json> [dir] | improve <mil.json> <idea> | improve --correct <mil.json> <why> | improve --restore <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
 
 def main (args : List String) : IO UInt32 := do
   try

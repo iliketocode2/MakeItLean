@@ -1,0 +1,8 @@
+{
+  "holes": {
+    "AppName.Spec.Impl.largestRise": "AppNameImpl.largestRise readings"
+  },
+  "obligations": {
+    "AppName.Spec.impl_largestRise_ok": "AppNameImpl.largestRise_ok readings"
+  }
+}
