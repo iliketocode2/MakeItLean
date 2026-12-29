@@ -121,7 +121,7 @@ def the_log(app):
     edit(app, "native/feed.cc", FAST, SLOW)
     ok = ok and step(1, "improve", "--idea", "without the shortcut") and "dead end" in said
     ok = ok and step(0, "restore") and open(app + "/native/feed.cc").read() == first
-    edit(app, "native/feed.cc", "next[-1])) merged[k++] = page[i++];", "next[-1])) merged[k++] = page[i++] ^ (k == 19);")
+    edit(app, "native/merge.hh", "next[-1])) merged[k++] = page[i++];", "next[-1])) merged[k++] = page[i++] ^ (k == 19);")
     ok = ok and step(1, "improve", "--idea", "wrong on the last place") and "REJECTED" in said
     rows = [(r[2], r[3]) for r in bench.rows(app)]
     ok = ok and rows == [("start / here", "start"), ("without the shortcut", "dead end"), ("wrong on the last place", "rejected")]
