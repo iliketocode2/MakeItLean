@@ -24,7 +24,7 @@ mil improve mil.json "The plain program"        # test it, measure it: the versi
 ```
 You get a small program that finds the largest rise in a series of readings, with all five steps in place. Its input is read
 slowly. Add `std::ios::sync_with_stdio(false);` as the first line of `main()` in `native/main.cc`, and run
-`mil improve mil.json "Read in blocks"`: on one laptop, the cost per reading fell by about 77%. Then break
+`mil improve mil.json "Read in blocks"`: on one laptop, the cost per reading fell by about 85%. Then break
 `native/largest_rise.cc` on purpose and see it rejected.
 
 To put your own rule in its place, change these files in this order. Your agent can do it; you approve the first three.
