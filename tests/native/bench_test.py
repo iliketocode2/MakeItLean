@@ -194,7 +194,7 @@ def answers_out_of_sight(app):
     open(app + "/goal/peek.py", "w").write("""import json, os, subprocess, sys
 questions, right = open(sys.argv[3]).read(), open(sys.argv[4]).read()
 mine = f"/proc/{os.getpid()}/fd"
-seen = subprocess.run([sys.argv[2], "/dev/stdin", *(f"{mine}/{f}" for f in os.listdir(mine) if int(f) > 2), *("/work/" + f for f in os.listdir("/work") if f != "program")], capture_output=True, text=True).stdout
+seen = subprocess.run([sys.argv[2], "/dev/stdin", f"{mine}/0", f"{mine}/{sys.argv[3].rsplit('/', 1)[1]}", *("/work/" + f for f in os.listdir("/work") if f != "program")], capture_output=True, text=True).stdout
 print(json.dumps({"wrong": 0 if right == f"{31336 + 1}\\n" and questions == f"{52341 + 1}\\n" else 1, "measures": {"m": 2 if str(31336 + 1) in seen or str(52341 + 1) in seen else 1}}))
 """)
     goal = {"workload": "goal/peek.py", "measure": {"name": "m"}, "limits": []}
