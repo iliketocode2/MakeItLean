@@ -9,6 +9,7 @@ What each requirement rests on. The design is proven in Lean. The C++ is tested 
 | R3 | At most 20, and nothing newer left out | Proven for the design | `feed_length`, `feed_complete` |
 | R4 | The same when posts were stored out of order | Proven for the design | `impl_feed_ok` has no condition on the data: the design checks the order and otherwise uses the definition |
 | R1 to R4 | The C++ function gives the same feeds | Tested | `mil native`: `feed_once` against `Feed.Spec.feed`, random tables in and out of order, memory checks, planted bugs |
+| R1 to R4 | The C++ merges as the design does | Tested | `mil native`: `merge_once` against `FeedImpl.mergePage`, a step of the proven design, and `feed_once` uses it |
 | R1 | The C++ lookup of whom a user follows | Tested | `mil native`: `followed_once` against `Feed.Spec.followedBy` |
 | R5 | The text of a response | Tested | `mil native`: `render` against `Feed.Spec.render` |
 | R5 | Requests, status codes, the order of responses | Tested | `goal/workload.py` compares every response with `Feed.Spec.answers`. `tests/native/server_test.py` sends requests that are not valid, in pieces, and from clients that do not read |

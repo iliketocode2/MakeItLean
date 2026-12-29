@@ -323,28 +323,43 @@ def answers(p, here, app, seed, tmp):
 
 
 def by_design(p, app, seed, tmp, kept, left):
-    """What the definition is too slow for, answered by the proven design: [(input, answer)]. First the two must agree."""
+    """What the definition is too slow for, answered by the proven design: ([(input, answer)], on how many inputs the two
+    agree). They must agree wherever both have an answer."""
     d = p["design"]; ask = oracle(design(p, app), app, tmp, os.environ.get("MIL_DESIGN_BOX"))[1]
-    try: got = ask([l for l, _ in kept], 6 * LARGE_SECONDS)
-    except subprocess.TimeoutExpired: raise Failed(f"{p['name']}: design: {d} needs more than {6 * LARGE_SECONDS} seconds for the inputs that {p['matches']} has answered")
-    for (l, w), g in zip(kept, got): need(g == w, f"{p['name']}: design: {d} is not {p['matches']}:\n  input:  {short(l)}\n  the definition: {short(w)}\n  the design:     {short(g)}")
+    def compare(pairs, seconds):
+        for (l, w), g in zip(pairs, ask([l for l, _ in pairs], seconds)):
+            need(g == w, f"{p['name']}: design: {d} is not {p['matches']}:\n  input:  {short(l)}\n  the definition: {short(w)}\n  the design:     {short(g)}")
+        return len(pairs)
+    usual = [x for x in kept if longest(x[0]) < LARGE[0]]
+    try: same = compare(usual, 6 * LARGE_SECONDS)
+    except subprocess.TimeoutExpired: raise Failed(f"{p['name']}: design: {d} needs more than {6 * LARGE_SECONDS} seconds for the {len(usual)} inputs that {p['matches']} has answered")
     out, rng = [], random.Random(seed + 2)
-    if not any(t.endswith("[]") for t in p["args"]): return out
+    if not any(t.endswith("[]") for t in p["args"]): return out, same
+    slow = lambda n: print(f"{p['name']}: NOTE: the design {d} is too slow, or too deep, for arrays of {n} elements, so it answers none that long")
+    for n in LARGE:
+        there = [x for x in kept if n <= longest(x[0]) <= n + 16]
+        if not there: continue
+        try: same += compare(there, LARGE_SECONDS)
+        except subprocess.TimeoutExpired: slow(n); return out, same
     for n in left + [HUGE]:
         more = [" ".join(map(wire, a)) for a in large(rng, p["args"], n)]
         try: got = ask(more, LARGE_SECONDS)
-        except (Failed, subprocess.TimeoutExpired): print(f"{p['name']}: NOTE: the design {d} is too slow, or too deep, for arrays of {n} elements"); break
+        except (Failed, subprocess.TimeoutExpired): slow(n); break
         out += [(l, w) for l, w in zip(more, got) if w != "-"]
-    return out
+    return out, same
+
+
+def holes(app):
+    f = os.path.join(app, "mil.json"); return json.load(open(f, encoding="utf-8")).get("holes", []) if os.path.isfile(f) else []
 
 
 def design(p, app):
     """The same part, but asked of the solution, where the implementation fills the holes of the contract; or a step of it."""
-    f = os.path.join(app, "mil.json"); cfg = json.load(open(f, encoding="utf-8")) if os.path.isfile(f) else {}
-    need(p["design"] in cfg.get("holes", []), f"{p['name']}: design: {p['design']} is not a hole of the contract. mil.json has: {', '.join(cfg.get('holes', [])) or 'none'}")
+    need(p["design"] in holes(app), f"{p['name']}: design: {p['design']} is not a hole of the contract. mil.json has: {', '.join(holes(app)) or 'none'}")
     need(os.environ.get("MIL_DESIGN_BOX"), f"{p['name']}: a part with a `design` is tested by `mil native`, `mil check` and `mil audit`, which build the design and give it a sandbox")
-    if "step_of" in p: return {**p, "imports": [cfg["solution_module"]]}
-    return {**p, "matches": p["design"], "module": cfg["solution_module"], "imports": [p["module"]]}
+    solution = json.load(open(os.path.join(app, "mil.json"), encoding="utf-8"))["solution_module"]
+    if "step_of" in p: return {**p, "imports": [solution]}
+    return {**p, "matches": p["design"], "module": solution, "imports": [p["module"]]}
 
 
 # ---------------------------------------------------------------- the oracle
@@ -469,14 +484,14 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
 
     longer = ""
     if "design" in p and not step:
-        more = by_design(p, app, seed, tmp, kept, left)
+        more, same = by_design(p, app, seed, tmp, kept, left)
         if more:
             ls, ws = map(list, zip(*more))
             for run, how in ((os.path.join(tmp, "whole", "fast-run"), "as it ships"), (os.path.join(tmp, "whole", "exact-run"), "with memory checks")):
                 bad = disagreement(run, ls, ws, min(patience, HUGE_SECONDS))
                 if bad: raise Differs(f"{n} is not {p['design']}, the design ({how}), on arrays of about {longest(ls[bad[0]])} elements:\n  input:  {short(ls[bad[0]])}\n  the design: {short(ws[bad[0]])}\n  {n}: {short(bad[1])}")
             longer = f", and the design in {p['design']} on {len(ls)} longer ones (up to {max(map(longest, ls))} elements)"
-        print(f"{n}: the design in {p['design']} agrees with {p['matches']} on the {len(lines)} inputs{', and the part agrees with it on ' + str(len(more)) + ' longer ones' if more else ''}", flush=True)
+        print(f"{n}: the design in {p['design']} agrees with {p['matches']} on {same} inputs{', and the part agrees with it on ' + str(len(more)) + ' longer ones' if more else ''}", flush=True)
 
     planned, caught, survived, no_bug, bugs = sample(mutants(texts), rng, most), 0, [], 0, []
     def one(m):
@@ -505,7 +520,8 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
         need(use, f"{n}: {p['step_of']} does not use it: with any of {caught} bugs in the step, its answers stay right. Put the step in a header that both have in their `sources`, and call it from {p['step_of']}")
         print(f"{n}: {p['step_of']} uses it: {use[0]}:{use[1]}: {use[2]} makes the answers of both wrong")
         return f"tested, not proven: {n} is {p['matches']}, a step of the design in {p['design']} (module {where}): {len(lines)} inputs{size}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), and {p['step_of']} uses it, seed {seed}"
-    if "design" in p and not p.get("steps"): only += ", no step of the design matched"
+    if "design" not in p and holes(app): only += ", not tied to a design"
+    elif "design" in p and not p.get("steps"): only += ", no step of the design matched"
     return f"tested, not proven: {n} is {p['matches']} (module {where}{'' if frozen else ', not frozen'}): {len(lines)} inputs{size}{only}{longer}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), seed {seed}"
 
 

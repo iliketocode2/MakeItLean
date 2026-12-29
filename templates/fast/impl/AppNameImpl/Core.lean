@@ -9,7 +9,7 @@ the only earlier reading worth remembering. `native/largest_rise.cc` is this des
 
 namespace AppNameImpl
 
-/-- What is remembered: the lowest reading so far, and the largest rise so far. -/
+/-- What is remembered: the lowest reading so far, and the largest rise so far. `native/step.hh` is this step in C++. -/
 def step (seen : Nat × Nat) (r : Nat) : Nat × Nat := (min seen.1 r, max seen.2 (r - seen.1))
 
 /-- The whole design. -/

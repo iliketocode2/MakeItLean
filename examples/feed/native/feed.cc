@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <numeric>
 
+#include "merge.hh"
 #include "mil_native.h"
 
 void Tables::make_index() {
@@ -44,16 +45,8 @@ size_t feed(const Tables &t, const uint32_t *follows, size_t n, uint32_t before,
         if (w == t.who.size() || t.who[w] != follows[f]) continue;
         const uint32_t *first = t.ids.data() + t.start[w];
         const uint32_t *next = std::partition_point(first, t.ids.data() + t.start[w + 1], [&](uint32_t id) { return t.times[id] < before; });
-        size_t i = 0, k = 0;
-        while (k < kPageSize && (i < size || next != first)) {
-            if (next == first || (i < size && page[i] > next[-1])) merged[k++] = page[i++];
-            else {
-                if (i < size && page[i] == next[-1]) i++;  // followed twice
-                merged[k++] = *--next;
-            }
-        }
-        std::copy_n(merged, k, page);
-        size = k;
+        size = merge_page(page, size, first, next, merged);
+        std::copy_n(merged, size, page);
     }
     std::copy_n(page, size, out);
     return size;

@@ -47,6 +47,7 @@ A status starts with one of these words; `mil audit` accepts no others.
 | JSON gate: the implementation does not say how the library's own types are written or read as JSON | a proven result that the bridge prints as another |
 | Bridge test: the bridge is built from the copy and tested there with 20,000 random requests. The test is `mil`'s own. The answers are judged by `bridge/Check.lean` and the examples in `bridge/cases.py`, which new apps have in the lock; the verdict says `NOT SIGNED` when they are not. Tested, not proven | a bridge that calls the function wrongly, on inputs like those the test tries |
 | Parts in C and C++ (`mil native`): each agrees with a definition of the frozen spec on random inputs, as it ships and with memory checks, and planted bugs are noticed (score ≥ `min_score`). `mil` writes the harness. Only inputs that meet a condition of the frozen spec may be left out, and the verdict names it, the longest array tried and the score. `native.json` itself is not locked: the verdict says which definition each part was compared with. Tested, not proven | a fast part that is wrong on inputs like those tried; a comparison that would notice nothing |
+| C++ tied to the proven design (`design` and `step_of` in `native.json`): the design answers inputs that the rule is too slow for; each step agrees with a function that the design uses; and a bug planted in the step makes the whole part wrong too. The design runs in the sandbox. Optional: the verdict says when a part is not tied to a design. Tested, not proven | C++ that goes wrong only on long inputs; a matched step that the program does not use |
 | The goal (`goal.json`): it and its workload are locked, the program is built from the copy, gives the answers of the frozen definition and stays within the limits. The speed is measured, not proven | a goal made easier after the sign-off; a fast program with wrong answers |
 | Shell-helper gate (apps with a shell): in the modules counted as verified, the shell runs only code that the filled holes are made of, also inside `partial` functions | shell code kept in a verified file, where no theorem covers it and the self-test does not look |
 | The verdict says which function was proven to be which function of the spec (`proven: … is … (module …)`), read from the compiled solution that the comparator judged | taking a proof about one function for a proof about another with a similar name |
@@ -72,6 +73,8 @@ itself (it orchestrates the checks; the kernel and the comparator decide them).
   only as far as your workload does.
 - **A bridge, shell or C part that is right on every tested input can still be wrong on another one.** Tests cannot rule out
   a special case that they never try.
+- **C++ can match every named step and still take another way in between.** You choose which steps are compared, and
+  `native.json` is not locked. Read the list in the verdict next to the design.
 - **Without `--lock`, the audit cannot tell a re-signed lock from yours.** `spec.lock` is a file in the
   app directory, so anyone who can write the directory can change a frozen file and recompute the
   lock, sign-off line included. The audit then prints the lock id it passed against; compare it with

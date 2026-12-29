@@ -11,7 +11,7 @@ microseconds of processor time (on one laptop; clients send 16 requests at a tim
 | 1. State the rule plainly | a definition in Lean that is easy to check by reading | you approve it |
 | 2. State the goal | what "best" means, on which workload, within which limits | you approve it |
 | 3. Design in Lean | a fast plan with a proof that it equals the plain rule | proven |
-| 4. Write the fast parts | C or C++ that follows the plan | tested against Lean |
+| 4. Write the fast parts | C or C++ that follows the plan, step by step | tested against Lean |
 | 5. Improve | each idea is tested, measured, then kept or dropped | measured |
 
 Lean cannot prove how long something takes on a real processor. It proves that a shortcut changes no answer; a stopwatch
@@ -25,7 +25,7 @@ mil improve mil.json "The plain program"        # test it, measure it: the versi
 You get a small program that finds the largest rise in a series of readings, with all five steps in place. Its input is read
 slowly. Add `std::ios::sync_with_stdio(false);` as the first line of `main()` in `native/main.cc`, and run
 `mil improve mil.json "Read in blocks"`: on one laptop, the cost per reading fell by about 85%. Then break
-`native/largest_rise.cc` on purpose and see it rejected.
+`native/step.hh` on purpose and see it rejected.
 
 To put your own rule in its place, change these files in this order. Your agent can do it; you approve the first three.
 On the way, `mil judge mil.json` tries only the proof, and `mil native mil.json` only the C++.
@@ -39,7 +39,7 @@ On the way, `mil judge mil.json` tries only the proof, and `mil native mil.json`
 | `MyProg/Spec/Properties.lean`, `MyProg/SpecCritic/` | the worked examples as `#guard` lines, facts that show that the rule says what you mean, wrong designs |
 | `impl/MyProgImpl/`, `impl/fill.json` | the design, its proof, and which name fills which hole |
 | `mil.json` | `holes` and `obligations`: the new names |
-| `native/` | the C or C++. `native.json` lists the functions, `program.json` the sources, `cases.py` special inputs. Delete `largest_rise.cc` |
+| `native/` | the C or C++. `native.json` lists the functions, `program.json` the sources, `cases.py` special inputs. Delete `largest_rise.cc`, `rise_step.cc` and `step.hh` |
 | `TRUST.md` | what each requirement rests on |
 
 After the change, delete `IMPROVEMENTS.md`: it is about the example. Then:
@@ -127,7 +127,7 @@ for each element, write `[1, 0]`. `mil native` writes the exact prototype to `na
 `mil native mil.json` then
 1. runs the function on thousands of random inputs and compares each result with Lean's. A few arrays have 5,000, 20,000
    and 70,000 elements, because a counter that is too small or a fixed buffer goes wrong only there. If the definition is
-   too slow for them, `mil` says so and tries none that long;
+   too slow for them, `mil` says so. Only a proven design can then answer such inputs (see below);
 2. does it again with checks for memory errors and undefined behavior, and with other values in memory that nothing was
    written to. A function that reads such memory gives a wrong answer then, if one of the inputs makes it matter;
 3. plants bugs in the code, one at a time, and counts how many of them the comparison notices.
@@ -137,9 +137,38 @@ it to `cases.py`. A function can be so small that fewer than five bugs fit in it
 it yourself. A condition on the inputs (`when`) must be a definition of the frozen spec. The fields are explained at the top of `tools/native.py`. Rust and other languages are not supported yet.
 
 **This is a test, not a proof.** An error on an input that nobody tried stays hidden. The verdict says so, with the length
-of the longest array: `tested, not proven: feed_once is Feed.Spec.feed`. Two things are not tested at all. The function is
-never called from two threads at once. And it is compared with the rule, not with the design you proved, so nothing notices
-C++ that takes another way to the same answers.
+of the longest array: `tested, not proven: feed_once is Feed.Spec.feed`. The function is
+never called from two threads at once.
+
+### Tie the C++ to the design
+So far the C++ is compared with the rule only. C++ that takes another way to the same answers passes, and so does C++ that
+goes wrong on inputs too long for a slow rule. Two more fields in `native.json` change that:
+
+```json
+{"parts": [{"name": "largest_rise", "matches": "MyProg.Spec.largestRise", "module": "MyProg.Spec.Model",
+            "design": "MyProg.Spec.Impl.largestRise",
+            "sources": ["largest_rise.cc", "step.hh"], "args": ["u32[]"], "returns": "u32"},
+           {"name": "rise_step", "matches": "MyProgImpl.step", "module": "MyProgImpl.Core", "step_of": "largest_rise",
+            "sources": ["rise_step.cc", "step.hh"], "args": ["u32", "u32", "u32"], "returns": "u32[]", "capacity": [0, 2]}]}
+```
+
+- **`design`** names the hole of the contract that your design fills. `mil` checks that rule and design agree on the usual
+  inputs. Then the design answers longer ones, up to a million elements, and the C++ has a minute for all of them. In the
+  starter the rule needs 24 seconds for 20,000 readings, and the design a third of a second for a million. A design can also be slow in Lean, as the
+  one in `examples/feed` is. `mil` then says up to which length it was used.
+- **`step_of`** makes a part one step of that design. `matches` is a function that the design uses. `mil` compares the two
+  like any other part. Then it plants bugs in the C++ step until the whole part gives a wrong answer as well. If none does
+  that, the program does not use the step, and `mil native` fails.
+
+Put the step in a header that both parts have in their `sources`. The function that `mil` calls goes in a file of its own,
+which `program.json` need not list. A step takes and gives numbers, truth values, pairs and lists. A pair is two arguments,
+and as a result an array of two. If your design works on a structure, write the step on numbers and prove that it gives the
+same, as `merge_ids` does in `examples/feed`. A step must be right for every input, not only for those that the program
+gives it: a condition that nobody signed could hide a mistake.
+
+The verdict lists each step as tested, not proven. For a part without these fields it says `not tied to a design` or
+`no step of the design matched`. All this shows that the tested function follows the design. That the finished program calls that
+function is for the workload to notice, and only through its answers.
 
 `native/program.json` says how the whole program is built: its name, sources, flags and libraries.
 
