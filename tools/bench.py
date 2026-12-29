@@ -14,8 +14,8 @@ The workload is locked too. It is called in two ways, in the sandbox:
     workload.py inputs <seed>                       prints the arguments for `answers`, one call per line
     workload.py run <program> <inputs> <answers>    runs the program, compares every answer with the ones the Lean
                                                     definition gave, and prints {"wrong": 0, "measures": {...}}.
-                                                    <answers> can be read once, so that the program cannot read it:
-                                                    read all of it before you start the program
+                                                    <inputs> and <answers> can be read once, so that the program
+                                                    cannot read them: read all of both before you start the program
 `native/program.json` says how the program is built: {"name": "feedd", "sources": ["main.cc"], "flags": ["-O3"], "libs": []}
 
     bench.py bench <app> [--against DIR]     compare the working files with the best version so far (or DIR)
@@ -195,18 +195,21 @@ def measure(goal, app, binary, batch, tmp, what):
     seed, lines, answers = batch
     d = tempfile.mkdtemp(dir=tmp)
     shutil.copy2(os.path.join(app, goal["workload"]), os.path.join(d, "workload.py")); shutil.copy2(binary, os.path.join(d, "program"))
-    open(os.path.join(d, "inputs"), "w").write("\n".join(lines) + "\n")
-    # through a pipe, which is empty once the workload has read it: the program can see the workload's files
-    end, start = os.pipe()
-    def give():
-        try:
-            with open(start, "wb") as o: o.write(("\n".join(answers) + "\n").encode())
-        except BrokenPipeError: pass
-    giver = threading.Thread(target=give, daemon=True); giver.start()
+    # through pipes, which are empty once the workload has read them: the program can see the workload's files, and could
+    # work out the timed answers before the clock starts
+    def pipe(text):
+        end, start = os.pipe()
+        def give():
+            try:
+                with open(start, "wb") as o: o.write(("\n".join(text) + "\n").encode())
+            except BrokenPipeError: pass
+        giver = threading.Thread(target=give, daemon=True); giver.start()
+        return open(end, "rb"), giver
+    (questions, one), (right, two) = pipe(lines), pipe(answers)
     try:
-        with open(end, "rb") as answer_pipe:
-            code, out, err = native.boxed(["python3", "-I", "workload.py", "run", "/work/program", "/work/inputs", "/dev/stdin"], d, stdin=answer_pipe, timeout=600)
-    finally: giver.join(); shutil.rmtree(d, ignore_errors=True)
+        with questions, right:
+            code, out, err = native.boxed(["python3", "-I", "workload.py", "run", "/work/program", f"/dev/fd/{questions.fileno()}", "/dev/stdin"], d, stdin=right, timeout=600, fds=(questions.fileno(),))
+    finally: one.join(); two.join(); shutil.rmtree(d, ignore_errors=True)
     r = last_json(out)
     need(code == 0 and r is not None, f"{what}: the workload failed (seed {seed}): {'took more than 600 s' if code is None else err[-1500:]}")
     if r.get("wrong") != 0: raise Wrong(f"{what}: WRONG ANSWERS (seed {seed}): {native.short(str(r.get('why', r.get('wrong'))))}\nA wrong program has no speed.")

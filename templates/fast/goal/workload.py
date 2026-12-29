@@ -5,61 +5,86 @@
 
 TEMPLATE: replace it with the use you want your program to be good at, because it will become good at exactly this.
 
-First come 60 short series, not timed: empty ones, one reading, the largest number there is. Then the program is started
-once more on 40 series of 3,000 readings each, and that run is timed. Every round has new numbers, and no series comes
-twice in one, so keeping old answers does not help.
+Nothing the program could use early is within its reach: `mil` passes the series and the answers through pipes that are
+empty before it starts, every round has new numbers, and no timed series comes twice. So keeping old answers does not help.
 
-The cost is the processor time of the whole run, starting the program included, and of every process it waited for,
-divided by the number of readings. A process it leaves behind would not be counted, so that is an error.
+1. 60 short series: empty ones, one reading, the largest number there is.
+2. Input that must be refused, each kind in a run of its own.
+3. Timed: 400 other series of 500 readings, with numbers of all sizes.
+
+The cost is the processor time of the timed run, starting the program included, divided by the number of readings. A laptop
+can be twice as fast in one second as in the next, so `goal.json` asks for many short rounds, in which the old and the new
+program run right after each other, and not for a few long ones. Work
+done by another process or thread could escape that clock, so a program that starts one is an error here. If yours needs
+them, measure elapsed time instead, or count all of them.
 """
 import json, os, random, subprocess, sys
 
-SHORT, TIMED, READINGS, TOP = 60, 40, 3000, 2**32 - 1
+SHORT, TIMED, READINGS, TOP = 60, 400, 500, 2**32 - 1
+REFUSED = [b"1 x", b"x", b"1  2", b" 1 2", b"1 2 ", b" ", b"-1 2", b"+1 2", b"1.5", b"1,2", b"1\t2", b"1 2\r", b"1\x002", b"4294967296 5",
+           b"18446744073709551617 5", b"9" * 40, b"7 " * 5000 + b"4294967296", b"7 " * 5000 + b"x"]
 
 
 def inputs(seed):
     rng = random.Random(seed)
     series = [[], [TOP], [0, TOP], [TOP, 0]]
     while len(series) < SHORT: series.append([rng.choice([0, 1, TOP, rng.randint(0, 50), rng.randint(0, TOP)]) for _ in range(rng.randint(0, 12))])
-    for _ in range(TIMED):
-        r, one = rng.randint(10**5, 10**6), []
-        for _ in range(READINGS): r = max(r + rng.randint(-1000, 1000), 0); one.append(r)
+    for k in range(TIMED):
+        size = 10 ** (2 + 7.6 * k / TIMED)  # readings around this, from three digits to ten
+        r, one = rng.uniform(0.5, 1) * size, []
+        for _ in range(READINGS): r = min(max(r + rng.uniform(-0.02, 0.02) * size, 0), TOP); one.append(int(r))
         series.append(one)
     for one in series: print(json.dumps(one, separators=(",", ":")))
 
 
-def processes(): return {x for x in os.listdir("/proc") if x.isdigit()}
+def text(series): return "".join(" ".join(map(str, one)) + "\n" for one in series).encode()
 
 
-def start(program, series):
-    """What the program prints for these series, what is wrong with how it ended (or None), and what it used."""
-    open("/tmp/readings", "w").write("".join(" ".join(map(str, one)) + "\n" for one in series))
-    others = processes()
-    with open("/tmp/readings", "rb") as i, open("/tmp/answers", "wb") as o: p = subprocess.Popen([program], stdin=i, stdout=o)
-    _, status, used = os.wait4(p.pid, 0); p.returncode = os.waitstatus_to_exitcode(status)
-    why = f"exit code {p.returncode}" if p.returncode else "left a process behind" if processes() - others else None
-    return open("/tmp/answers", errors="replace").read(), why, used
+def start(program, given):
+    """What the program prints, what it says about errors, its exit code, and what it used. `given`: a file or its text."""
+    if isinstance(given, bytes):
+        open("/tmp/readings", "wb").write(given); given = "/tmp/readings"
+    i = os.open(given, os.O_RDONLY)
+    with open("/tmp/answers", "wb") as o, open("/tmp/errors", "wb") as e: p = subprocess.Popen([program], stdin=i, stdout=o, stderr=e)
+    _, status, used = os.wait4(p.pid, 0); p.returncode = os.waitstatus_to_exitcode(status); os.close(i)
+    # the last field is the newest process or thread in this sandbox: it must still be the program itself
+    if int(open("/proc/loadavg").read().split()[-1]) != p.pid: raise ValueError("it started another process or thread, whose time would not be counted")
+    return open("/tmp/answers", "rb").read(), open("/tmp/errors", "rb").read(), p.returncode, used
 
 
-def ask(program, series, answers):
-    out, why, used = start(program, series)
-    got, want = out.split("\n"), answers + [""]
-    if got != want:
-        k = next((k for k, (g, w) in enumerate(zip(got, want)) if g != w), min(len(got), len(want)))
-        why = f"series {json.dumps(series[k])[:200] if k < len(series) else '(none left)'}: wanted {(want + ['nothing'])[k]!r}, got {(got + ['nothing'])[k][:100]!r}" + (f" ({why})" if why else "")
-    return why, used
+def compare(series, answers, out):
+    """The first answer that is wrong, or None."""
+    got, want = out.decode("latin-1").split("\n"), answers + [""]
+    for k in range(max(len(got), len(want))):
+        g, w = (l[k] if k < len(l) else "nothing" for l in (got, want))
+        if g != w: return f"wanted {w!r}, got {g[:100]!r} for series {k + 1}, {json.dumps(series[k])[:120] if k < len(series) else 'which does not exist'}"
+
+
+def check(program, series, answers, given):
+    """Right answers and a normal end, or ValueError. Returns what the run used."""
+    out, _, code, used = start(program, given); why = compare(series, answers, out)
+    if code: why = f"exit code {code}" + (f"; {why}" if why else "")
+    if why: raise ValueError(why)
+    return used
+
+
+def refuse(program, given, what):
+    out, said, code, _ = start(program, given)
+    if (out, code, bool(said)) != (b"4\n", 1, True): raise ValueError(f"{what}: wanted the answer 4 to the line before, a message and exit code 1, got {out[:60]!r}, {said[:60]!r} and {code}")
 
 
 def run(program, input_file, answer_file):
-    answers = open(answer_file).read().split()  # (it can be read once, and must be before the program starts)
-    series = [json.loads(l) for l in open(input_file)]
-    why, _ = ask(program, series[:SHORT], answers[:SHORT])
-    if not why:  # a line that is not a series ends the program with an error, after the answers before it
-        with subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as p: out = p.communicate(b"1 5\n1 x\n2 9\n")[0]
-        if out != b"4\n" or p.returncode != 1: why = f"for the lines 1 5, 1 x and 2 9: wanted 4 and exit code 1, got {out[:100]!r} and {p.returncode}"
-    if why: print(json.dumps({"wrong": 1, "why": why})); return
-    why, used = ask(program, series[SHORT:], answers[SHORT:])
-    print(json.dumps({"wrong": 1 if why else 0, "why": why, "measures": {
+    # (each can be read once, and both must be read before the program starts)
+    series, answers = [json.loads(l) for l in open(input_file)], open(answer_file).read().split()
+    short, right = series[:SHORT], answers[:SHORT]
+    try:
+        check(program, short, right, text(short))
+        check(program, short + [[1, 5]], right + ["4"], text(short) + b"1 5")  # the last line may end without a line break
+        check(program, [], [], b"")
+        for bad in REFUSED: refuse(program, b"1 5\n" + bad + b"\n2 9\n", f"the line {bad if len(bad) < 50 else b'... ' + bad[-20:]!r} must be refused")
+        used = check(program, series[SHORT:], answers[SHORT:], text(series[SHORT:]))
+    except ValueError as e: print(json.dumps({"wrong": 1, "why": str(e)})); return
+    print(json.dumps({"wrong": 0, "measures": {
         "cpu_ns_per_reading": 1e9 * (used.ru_utime + used.ru_stime) / (TIMED * READINGS),
         "peak_memory_mb": used.ru_maxrss / 1024}}))  # (never below the memory of this script, about 10 MB)
 

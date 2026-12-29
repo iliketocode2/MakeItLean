@@ -154,7 +154,7 @@ def harness(p):
 
 # ---------------------------------------------------------------- the sandbox and the compiler
 
-def boxed(cmd, work, writable=False, stdin=None, timeout=None, files=()):
+def boxed(cmd, work, writable=False, stdin=None, timeout=None, fds=()):
     box = ["bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
            "--symlink", "usr/lib64", "/lib64", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
            "--bind" if writable else "--ro-bind", work, "/work", "--chdir", "/work", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
@@ -162,7 +162,7 @@ def boxed(cmd, work, writable=False, stdin=None, timeout=None, files=()):
     # (output goes to files: a broken part may print without end)
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            code = subprocess.run(["prlimit", "--fsize=1000000000", "--"] + box + cmd, stdin=stdin or subprocess.DEVNULL, stdout=out, stderr=err, timeout=timeout).returncode
+            code = subprocess.run(["prlimit", "--fsize=1000000000", "--"] + box + cmd, stdin=stdin or subprocess.DEVNULL, stdout=out, stderr=err, timeout=timeout, pass_fds=fds).returncode
         except subprocess.TimeoutExpired: code = None
         out.seek(0); err.seek(0)
         return code, out.read(10**9).decode("utf-8", "replace"), err.read(20000).decode("utf-8", "replace")

@@ -190,14 +190,15 @@ def one_bad_run(_):
 
 
 def answers_out_of_sight(app):
-    """The program cannot read the right answers: not as a file, and not from the pipe that the workload read."""
+    """The program cannot read the questions or the right answers: not as a file, and not from the pipes that the workload read."""
     open(app + "/goal/peek.py", "w").write("""import json, os, subprocess, sys
-right = open(sys.argv[4]).read()
-seen = subprocess.run([sys.argv[2], "/dev/stdin", *("/work/" + f for f in os.listdir("/work") if f != "program")], capture_output=True, text=True).stdout
-print(json.dumps({"wrong": 0 if right == f"{31336 + 1}\\n" else 1, "measures": {"m": 2 if str(31336 + 1) in seen else 1}}))
+questions, right = open(sys.argv[3]).read(), open(sys.argv[4]).read()
+mine = f"/proc/{os.getpid()}/fd"
+seen = subprocess.run([sys.argv[2], "/dev/stdin", *(f"{mine}/{f}" for f in os.listdir(mine) if int(f) > 2), *("/work/" + f for f in os.listdir("/work") if f != "program")], capture_output=True, text=True).stdout
+print(json.dumps({"wrong": 0 if right == f"{31336 + 1}\\n" and questions == f"{52341 + 1}\\n" else 1, "measures": {"m": 2 if str(31336 + 1) in seen or str(52341 + 1) in seen else 1}}))
 """)
     goal = {"workload": "goal/peek.py", "measure": {"name": "m"}, "limits": []}
-    with tempfile.TemporaryDirectory() as tmp: r = bench.measure(goal, app, "/usr/bin/cat", (1, ["1"], ["31337"]), tmp, "it")
+    with tempfile.TemporaryDirectory() as tmp: r = bench.measure(goal, app, "/usr/bin/cat", (1, ["52342"], ["31337"]), tmp, "it")
     return r == 1, f"{r}"
 
 

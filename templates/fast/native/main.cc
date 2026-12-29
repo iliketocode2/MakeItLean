@@ -1,6 +1,7 @@
 // The program: reads series of readings, one on each line, and prints the largest rise of each. What is computed is in
 // largest_rise.cc; nothing here is compared with Lean by `mil native`, so keep it thin. The workload tests it.
 #include <charconv>
+#include <cstdio>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -33,5 +34,7 @@ int main() {
     std::cout << largest_rise(readings.data(), readings.size()) << '\n';
   }
   std::cout.flush();
-  return std::cout ? 0 : 1;
+  if (std::cin.bad() || std::ferror(stdin)) { std::cerr << "the input could not be read to its end\n"; return 1; }
+  if (!std::cout) { std::cerr << "the answers could not be written\n"; return 1; }
+  return 0;
 }

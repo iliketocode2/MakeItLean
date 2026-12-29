@@ -13,7 +13,8 @@ says, for each one, how far the readings ever rose.
   one reading.
 - **R3. Input and output.** One series on each line of standard input: whole numbers below 2^32 with one space between them.
   An empty line is an empty series. The program prints one answer on a line of its own for each, in the same order. At a
-  line that holds anything else it stops with exit code 1 and a message, after the answers to the lines before.
+  line that holds anything else it stops with exit code 1 and a message, after the answers to the lines before. It also
+  ends with exit code 1 and a message if the input cannot be read or the answers cannot be written.
 - **R4. Goal** (`goal.json`). As little processor time per reading as possible, on the workload in `goal/workload.py`, using
   at most 64 MB of memory.
 
