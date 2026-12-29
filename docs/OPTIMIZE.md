@@ -91,7 +91,7 @@ Think about these before you sign:
 - **Could a program win without being better?** By keeping old answers, by doing its work before the clock starts, or in
   another process. Close such ways in the workload, or name a limit for them. The example's first workload repeated 64
   requests, and a server that kept old responses looked ten times as good. Now no timed request comes twice, the time of
-  every process the server starts is counted, and a limit covers the start.
+  every process the server has is counted, a server that starts one while it is timed is refused, and a limit covers the start.
 - **Which costs must not grow?** Memory, start time, the slowest request. Each can be a limit.
 
 ## 3. The design

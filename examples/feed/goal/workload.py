@@ -9,7 +9,8 @@ help. The server is started three times on them. Line 2 is small, not timed, and
 their times, which a fast server must notice.
 
 The cost is the processor time that the server and every process it started use while it answers, the kernel's work for
-its sockets included, divided by the number of requests. Work done before `ready` is not in it: `start_ms` limits that.
+its sockets included, divided by the number of requests. A process or thread that comes and goes while the requests are
+timed could take its time with it, so a server that starts one then is refused. Work done before `ready` is not in it: `start_ms` limits that.
 """
 import json, os, random, socket, struct, subprocess, sys, time
 
@@ -34,6 +35,11 @@ def inputs(seed):
     rng = random.Random(seed)
     for t in (tables(rng, 8000, 200, 25, FIRST + TIMED, True), tables(rng, 300, 20, 5, 512, False)):
         print(" ".join("[" + ",".join(map(str, l)) + "]" for l in t))
+
+
+def newest():
+    """The number of the process or thread that was started last in this sandbox."""
+    return int(open("/proc/loadavg").read().split()[-1])
 
 
 def processes(): return {int(x) for x in os.listdir("/proc") if x.isdigit()}
@@ -110,10 +116,10 @@ def run(program, input_file, answer_file):
         s = Server(program, ins[0])
         try:
             why = ask(ins[0], answers[0], 0, FIRST)
-            before, there = s.cpu(), s.all()
+            before, there, last = s.cpu(), s.all(), newest()
             why = why or ask(ins[0], answers[0], FIRST, TIMED)
             used += s.cpu() - before
-            if s.all() != there: why = why or "processes of the server came or went, so their time cannot be counted"
+            if s.all() != there or newest() != last: why = why or "the server started or ended a process or thread while it was timed, so the time cannot be counted"
             memory, start = max(memory, s.memory()), max(start, s.start_ms)
         finally: s.stop()
         if why: break

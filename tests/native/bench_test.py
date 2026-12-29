@@ -209,6 +209,19 @@ def repair_that_is_wrong(app):
     return code == 0 and code2 == 1 and [x[3] for x in r] == ["start", "rejected"] and "wanted" in r[1][4] and bench.version(bench.best(app)) == v, out + out2 + str(r)
 
 
+def hidden_helpers(app):
+    """Children that are gone before the clock is read again would take their time with them."""
+    edit(app, "native/main.cc", "int main(int argc, char **argv) {\n", "#include <csignal>\n#include <unistd.h>\nint main(int argc, char **argv) {\n    signal(SIGCHLD, SIG_IGN);\n")
+    edit(app, "native/main.cc", "            if (!answer(fd, c)) return false;\n", """            size_t end = c.in.rfind("\\r\\n\\r\\n");
+            if (end != std::string::npos) {
+                if (fork() == 0) { answer(fd, c); _exit(0); }
+                c.in.erase(0, end + 4);
+            }
+""")
+    code, out = bench_py(app, "bench")
+    return code == 1 and "started or ended a process or thread while it was timed" in out, out
+
+
 def goal_not_usable(app):
     """What `mil check` and `mil freeze` ask: a goal that names no rule, or the wrong types, is refused; repeats are pointed out."""
     said = [bench_py(app, "goal")]
@@ -229,7 +242,7 @@ def luck(_):
 CASES = [("a faster program is better", better), ("a slower one is worse", worse), ("wrong answers have no speed", wrong),
          ("data out of order is part of the workload", unordered), ("over a limit", too_big), ("a workload that is not locked", not_locked),
          ("the log: start, dead end, rejected, restore", the_log), ("equal programs", luck),
-         ("work done by another process counts", helpers), ("keeping old responses does not pay", remembers), ("a best version that has become wrong", the_best_is_wrong),
+         ("work done by another process counts", helpers), ("work hidden in children that are gone", hidden_helpers), ("keeping old responses does not pay", remembers), ("a best version that has become wrong", the_best_is_wrong),
          ("an included file is part of the version", included), ("restore loses nothing", restores), ("one bad run", one_bad_run),
          ("the program cannot read the answers", answers_out_of_sight), ("a repair that is wrong is rejected", repair_that_is_wrong),
          ("a goal that cannot be used", goal_not_usable)]
