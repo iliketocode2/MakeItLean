@@ -86,6 +86,7 @@ sign-off, with one exception (the first point). An honest app may still need a c
 - **The verdict names programs nobody checked** (`PROGRAM NOT CHECKED: …`): any executable of a pure app or library,
   and any besides the shell and the oracle.
 - Builds, the proof check, the audit and the self-test run the implementation's code in a sandbox (`bwrap`).
+- New: `mil init --fast`, a small working example of a fast program.
 - New: `mil build`. A dependency may use `lakefile.toml`.
 - **The bridge is tested by `mil`'s own test.** `bridge/lakefile.lean` must be the one `mil init` writes. The verdict says
   `NOT SIGNED` for `bridge/Check.lean`, `bridge/cases.py` and `REQUIREMENTS.md` if they are not in `lock_files`. The

@@ -17,6 +17,35 @@ microseconds of processor time (on one laptop; clients send 16 requests at a tim
 Lean cannot prove how long something takes on a real processor. It proves that a shortcut changes no answer; a stopwatch
 does the rest.
 
+## Start from a working example
+```bash
+mil init --fast MyProg myprog && cd myprog
+mil improve mil.json "The plain program"        # test it, measure it: the version to beat
+```
+You get a small program that finds the largest rise in a series of readings, with all five steps in place. Its input is read
+slowly. Add `std::ios::sync_with_stdio(false);` as the first line of `main()` in `native/main.cc`, and run
+`mil improve mil.json "Read in blocks"`: on one laptop, the cost per reading fell by about 77%. Then break
+`native/largest_rise.cc` on purpose and see it rejected.
+
+To put your own rule in its place, change these files in this order. Your agent can do it; you approve the first three.
+
+| File | What to write |
+|---|---|
+| `REQUIREMENTS.md` | what the program must do, with worked examples |
+| `MyProg/Spec/Model.lean` | the rule, in the simplest way |
+| `goal.json`, `goal/workload.py` | what "best" means and the use it is measured on. `answers` in `goal.json` names your rule and its types |
+| `MyProg/Spec/Contract.lean` | the hole (your design) and the obligation (it equals the rule) |
+| `MyProg/Spec/Properties.lean`, `MyProg/SpecCritic/` | the worked examples as `#guard` lines, facts that show that the rule says what you mean, wrong designs |
+| `impl/MyProgImpl/`, `impl/fill.json` | the design, its proof, and which name fills which hole |
+| `mil.json` | `holes` and `obligations`: the new names |
+| `native/` | the C or C++. `native.json` lists the functions, `program.json` the sources, `cases.py` special inputs |
+| `TRUST.md` | what each requirement rests on |
+
+After the change, delete `IMPROVEMENTS.md`: it is about the example. Run `mil check mil.json` until it passes, then
+`mil review`, and sign with `mil freeze`.
+
+The sections below explain each step, with the larger example.
+
 ## 1. The rule
 Write it in the simplest way, however slow. The feed in `Feed/Spec/Model.lean` goes through all posts, selects, sorts and
 takes 20. Every faster version is compared with this one, so clarity is worth more here than anything else.

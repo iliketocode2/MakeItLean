@@ -56,6 +56,7 @@ mil doctor                                 # checks everything above, prints the
 Anywhere outside the checkout (your own repository):
 
 ```bash
+mil init --fast --agent claude MyProg myprog # a fast program: a plain rule, a proven design, C++, a goal
 mil init --lib --agent claude MyLib mylib    # a library of related functions
 mil init --pure --agent codex MyFn myfn     # one pure function
 mil init --agent claude MyApp myapp         # a command-line app on the LeanKV durable store
@@ -86,7 +87,7 @@ Then follow the stages in [agents/AGENTS.md](agents/AGENTS.md):
 ## Commands
 
 ```
-mil init [--pure|--lib] [--agent claude|codex] <AppName> <dir>
+mil init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir>
 mil check | review | contract | solution | judge [--paranoid] | check-lock | selftest | audit [--allow-unfrozen] <app>/mil.json
 mil freeze <app>/mil.json <who>
 mil upgrade [--apply] <app>/mil.json        move an app to this framework version
@@ -105,7 +106,7 @@ app's packages, deleted afterwards (`MIL_KEEP_JUDGE=1` keeps it).
 |---|---|
 | `lean/` | gates (English docs, holes, spec axioms, contract, verified-code audit) and the review generator |
 | `cli/` | `mil`, in plain Lean with no dependencies |
-| `templates/` | app templates: `lib/` (library), `pure/` (one function), `app/` (LeanKV substrate) |
+| `templates/` | app templates: `fast/` (a fast program in C++ from a proven design), `lib/` (library), `pure/` (one function), `app/` (LeanKV substrate) |
 | `agents/AGENTS.md`, `.claude/` | agent workflow, roles, guard hooks (`tools/hooks/`) |
 | `examples/` | Feed (the fast web server), LeanKV (the durable substrate), Counter, Ledger (with a TypeScript HTTP shell) |
 | `knowledge/` | Lean idioms (gathered on 4.36, checked on 4.37) and an index of reusable lemmas |

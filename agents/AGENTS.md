@@ -47,7 +47,7 @@ The shell is trusted, not proven. Keep it thin, and check it against the model:
 
 ## Making it fast (Stage 7)
 The purpose of the framework: the most efficient program that is still right. Read [docs/OPTIMIZE.md](../docs/OPTIMIZE.md)
-first; `examples/feed/` is the worked example.
+first. `mil init --fast` starts such an app with a small working example; `examples/feed/` is a larger one.
 - **The goal is signed.** `goal.json` and its workload are written with the user in Stage 1 and are in `lock_files`. Never
   change them to make a number better. If the workload is wrong, say so and ask.
 - **Design first.** Find the work that the plain rule does and the answer does not need. Write the plan in `impl/`, prove
@@ -121,6 +121,7 @@ Each role is a Claude Code subagent in `.claude/agents/` (`mil-spec-author`, `mi
 ## Commands
 ```
 mil init <App> examples/<app>            # Stage 0: create the app from the template (a working counter)
+mil init --fast <Prog> examples/<prog>   #   or a fast program: a plain rule, a proven design, C++ and a goal (Stage 7)
 mil init --lib <Lib> examples/<lib>      #   or a library of related functions (each equal to a reference)
 mil init --pure <Fn> examples/<fn>       #   or one pure function (precondition and postcondition)
 mil check examples/<app>/mil.json        # Stages 1-4: the fast loop (audit minus lock, --paranoid, selftest)

@@ -45,6 +45,7 @@ Pick the template closest to your program:
 
 | Your program | Command | What the spec looks like |
 |---|---|---|
+| A program that must be fast | `mil init --fast MyProg myprog` | the plain rule, and a goal that says what fast means. The design is proven, the C++ is tested against the rule ([OPTIMIZE.md](OPTIMIZE.md)) |
 | A library of related functions | `mil init --lib MyLib mylib` | a simple reference implementation of each function; the code may be faster, but must be proven equal to it |
 | One function | `mil init --pure MyFn myfn` | a precondition and a postcondition |
 | A command-line program that keeps data on disk and survives crashes | `mil init MyApp myapp` | a model of the state, each command's effect, and how state is stored |
