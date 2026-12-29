@@ -31,7 +31,7 @@ check("code after `open … in` is code", "&& y" in code("open Nat in def f := x
 check("the space after an `open … in`", "f x" in code("open Nat in f x"))
 src = 'def a := "/-" ++ s!"{b "-/"}" /- c /- d -/ -/ && e -- f\n'
 blank = selftest.without_comments(src)
-check("only comments are blanked", blank == 'def a := "/-" ++ s!"{b "-/"}"' + " " * 18 + "&& e     \n")
+check("only comments are blanked", blank == 'def a := "/-" ++ s!"{b "-/"}"' + " " * 17 + "&& e     \n")
 
 with tempfile.TemporaryDirectory() as d:
     f = os.path.join(d, "Shell.lean")
