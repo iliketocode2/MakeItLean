@@ -19,11 +19,42 @@ def part(app, i, **fields):
     json.dump(j, open(p, "w"))
 
 
+def body(app, new):
+    """Another way to find the largest rise, which does not use `step`."""
+    s = open(os.path.join(app, CC)).read()
+    open(os.path.join(app, CC), "w").write(s[:s.index("  uint32_t lowest")] + new + "  return best;\n}\n")
+
+
 def right(app): pass
 
 
 def wrong_when_long(app):
     edit(app, CC, "  for (size_t i = 1; i < n; i++)", "  if (n > 100000) n = 100000;\n  for (size_t i = 1; i < n; i++)")
+
+
+def every_pair(app):
+    body(app, "  uint32_t best = 0;\n  for (size_t i = 0; i < n; i++)\n    for (size_t j = i + 1; j < n; j++)\n      if (readings[j] > readings[i] && readings[j] - readings[i] > best) best = readings[j] - readings[i];\n")
+
+
+def ignores_its_step(app):
+    body(app, "  uint32_t highest = readings[n - 1], best = 0;\n  for (size_t i = n; i-- > 0;) {\n    if (readings[i] > highest) highest = readings[i];\n    if (highest - readings[i] > best) best = highest - readings[i];\n  }\n")
+
+
+def wrong_step(app): edit(app, "native/rise_step.cc", "seen[1] = best;", "seen[1] = best > 3000000000u ? 0 : best;")
+
+
+def unused_function(app):
+    edit(app, CORE, "/-- The whole design. -/\n", "/-- Nothing uses this. -/\ndef other (seen : Nat × Nat) (r : Nat) : Nat × Nat := (min seen.1 r, max seen.2 (r - seen.1))\n\n/-- The whole design. -/\n")
+    part(app, 1, matches="ZfastImpl.other")
+
+
+def step_on_a_structure(app):
+    edit(app, CORE, "/-- What is remembered:", "structure Seen where\n  low : Nat\n\ndef wrap (s : Seen) (r : Nat) : Seen := ⟨min s.low r⟩\n\n/-- What is remembered:")
+    edit(app, CORE, "  | r :: later => (later", "  | r :: later => let _ := wrap ⟨0⟩ 0; (later")
+    part(app, 1, matches="ZfastImpl.wrap", args=["u32", "u32"], returns="u32")
+
+
+def step_with_a_condition(app): part(app, 1, when="Zfast.Spec.ok")
 
 
 def another_rule(app):
@@ -52,6 +83,12 @@ def writes_files(app):
 CASES = [
     ("C++ that follows the design", right, None),
     ("wrong only for more than 100,000 readings", wrong_when_long, "is not Zfast.Spec.Impl.largestRise, the design (as it ships)"),
+    ("every pair is compared", every_pair, "largest_rise: took too long"),
+    ("a program that ignores its step", ignores_its_step, "largest_rise does not use it"),
+    ("a step that is wrong", wrong_step, "rise_step is not ZfastImpl.step"),
+    ("a function that the design does not use", unused_function, "so it is no step of the design"),
+    ("a step on a structure", step_on_a_structure, "takes or gives something else than numbers"),
+    ("a step with a condition", step_with_a_condition, "a step has no `when`"),
     ("a design for another rule", another_rule, "design: Zfast.Spec.Impl.largestRise is not Zfast.Spec.otherRule"),
     ("a design that is no hole of the contract", not_a_hole, "is not a hole of the contract"),
     ("a design that writes files", writes_files, "the design:     2"),
@@ -67,7 +104,7 @@ def run(case):
             p = subprocess.run([MIL, "native", os.path.join(app, "mil.json")], capture_output=True, text=True, timeout=400)
         except (AssertionError, subprocess.TimeoutExpired) as e: return name, want, repr(e), False
         out = p.stdout + p.stderr
-        ok = p.returncode == 0 and "longer ones (up to 10000" in out if want is None else p.returncode != 0 and want in out and "tested, not proven" not in out
+        ok = p.returncode == 0 and "longer ones (up to 10000" in out and "largest_rise uses it, seed" in out if want is None else p.returncode != 0 and want in out and "tested, not proven" not in out
         return name, want, out, ok and not os.path.exists(os.path.join(app, "native/planted"))
 
 
@@ -79,7 +116,10 @@ with tempfile.TemporaryDirectory(prefix="mil-design-made-") as made:
     os.environ["MIL_GIT_REV"] = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     p = subprocess.run([MIL, "init", "--fast", "Zfast", "zfast"], cwd=made, capture_output=True, text=True)
     if p.returncode: sys.exit("design: FAILED: mil init --fast: " + p.stdout + p.stderr)
-    with concurrent.futures.ThreadPoolExecutor(3) as ex:
+    part(MADE, 0, runs=4000); part(MADE, 1, runs=4000)
+    p = subprocess.run([MIL, "build", os.path.join(MADE, "mil.json")], capture_output=True, text=True)  # once, not for each case
+    if p.returncode: sys.exit("design: FAILED: mil build: " + p.stdout + p.stderr)
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
         for name, want, out, ok in ex.map(run, [c for c in CASES if not only or any(o in c[0] for o in only)]):
             if ok: print(f"{'accepted' if want is None else 'refused'}: {name}", flush=True)
             else: bad += 1; print(f"FAILED: {name}: wanted {want or 'acceptance'}, got:\n{out[-1500:]}", flush=True)

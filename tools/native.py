@@ -15,7 +15,11 @@
                 "cases": "cases.py",                 optional: `crc32c(rng)` gives one list of arguments
                 "runs": 20000, "min_score": 0.7}]}
 
-The types are u8 u16 u32 u64 i64 bool, and arrays of them. An array is passed as `const T *, size_t`. An array
+A part can also be one step of the design: `matches` is then a function of the implementation that the design uses, and
+`"step_of": "crc32c"` names the part, with a `design`, that must use the same C code: put that in a header which both
+have in their `sources`.
+
+The types are u8 u16 u32 u64 i64 bool, and arrays of them. A pair of Lean is two arguments, and as a result an array of two. An array is passed as `const T *, size_t`. An array
 result is written to `T *out, size_t capacity`, and the function returns how many elements it wrote.
 `native/mil_native.h`, which this script writes, holds the prototypes.
 
@@ -30,7 +34,9 @@ For each part:
    with a `design`: check that the design gives the definition's answers to the same inputs, then let it answer what the
    definition is too slow for, up to arrays of 1,000,000 elements, and run the part on those too;
 3. plant bugs (one operator, number or letter of a text changed) and count how many step 2 notices. Without that, passing would say
-   little. A changed program that compiles to the same machine code is no bug and is not counted.
+   little. A changed program that compiles to the same machine code is no bug and is not counted;
+4. for a step: put such bugs into it until the part it belongs to gives a wrong answer too. If none does that, the part does
+   not use the step, and is refused.
 
 The harness and the oracle are written here, not by the app. What is shown is agreement on the inputs tried:
 the part is tested, not proven, and the last line says how long the longest array was. Nothing here calls a part from two
@@ -52,7 +58,7 @@ NAME = re.compile(r"[A-Za-z_]\w*")
 LEAN = re.compile(r"[A-Za-z_][\w']*(\.[A-Za-z_][\w']*)*")
 SOURCE, HEADER = (".c", ".cc", ".cpp", ".cxx"), (".h", ".hh", ".hpp", ".hxx", ".inc")
 LARGE, LARGE_SECONDS = (5000, 20000, 70000), 20  # above a page of memory, a 14-bit and a 16-bit count
-HUGE = 10**6  # for a proven design only
+HUGE, HUGE_SECONDS = 10**6, 60  # for a proven design only; and what the part gets for all of those inputs together
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-ftrivial-auto-var-init=pattern"]
 
 
@@ -72,7 +78,7 @@ def load(path):
     here, seen = os.path.dirname(os.path.abspath(path)), set()
     f = os.path.join(here, "program.json")
     shipped = json.load(open(f, encoding="utf-8")) if os.path.isfile(f) else None
-    known = {"name", "matches", "module", "sources", "flags", "args", "returns", "when", "capacity", "cases", "runs", "min_score", "design"}
+    known = {"name", "matches", "module", "sources", "flags", "args", "returns", "when", "capacity", "cases", "runs", "min_score", "design", "step_of"}
     for p in j["parts"]:
         n = p.get("name", "?")
         need(set(p) <= known, f"{n}: unknown field {sorted(set(p) - known)}")
@@ -88,7 +94,7 @@ def load(path):
         for s in p["sources"]: need(s.endswith(SOURCE + HEADER), f"{n}: {s}: expected {', '.join(SOURCE)} (or a header they use: {', '.join(HEADER)})")
         if shipped:  # the parts of a program are tested as they ship in it
             need("flags" not in p, f"{n}: `flags` belong in program.json, which builds this part")
-            need(set(compiled(p)) <= set(shipped["sources"]), f"{n}: program.json does not build {compiled(p)}")
+            need("step_of" in p or set(compiled(p)) <= set(shipped["sources"]), f"{n}: program.json does not build {compiled(p)}")
             p["flags"] = shipped.get("flags", ["-O2"])
         for f in p.setdefault("flags", ["-O2"]): need(FLAG.fullmatch(f), f"{n}: flag {f} is not allowed")
         if p["returns"].endswith("[]"):
@@ -96,7 +102,13 @@ def load(path):
             need(isinstance(c, list) and len(c) == 2 and all(type(x) is int and 0 <= x <= 10**6 for x in c), f"{n}: an array result needs `capacity`: [per element passed, plus]")
         need(1000 <= p.setdefault("runs", 20000) <= 10**6, f"{n}: runs: expected 1000 to 1000000")
         need(0.5 <= p.setdefault("min_score", 0.7) <= 1, f"{n}: min_score: expected 0.5 to 1")
-    return here, j["parts"]
+    whole = {p["name"]: p for p in j["parts"] if "design" in p}
+    for p in j["parts"]:
+        if "step_of" not in p: continue
+        need(p["step_of"] in whole and "design" not in p, f"{p['name']}: step_of: expected the name of another part, one with a `design`")
+        need("when" not in p, f"{p['name']}: a step has no `when`: nobody signed the condition, and it could leave out exactly the inputs that are answered wrongly")
+        p["design"] = whole[p["step_of"]]["design"]; whole[p["step_of"]].setdefault("steps", []).append(p["name"])
+    return here, sorted(j["parts"], key=lambda p: "step_of" in p)  # (a step is tested after the part that uses it)
 
 
 def compiled(p): return [s for s in p["sources"] if not s.endswith(HEADER)]
@@ -297,7 +309,7 @@ def inputs(p, here, seed, tmp):
 def answers(p, here, app, seed, tmp):
     """The inputs that count, with Lean's answers: ([(input, answer)], how many were made, where the definition is, the sizes
     of array it was too slow for)."""
-    lines = inputs(p, here, seed, tmp); where, ask = oracle(p, app, tmp)
+    lines = inputs(p, here, seed, tmp); where, ask = oracle(design(p, app), app, tmp, os.environ["MIL_DESIGN_BOX"]) if "step_of" in p else oracle(p, app, tmp)
     kept = [(l, w) for l, w in zip(lines, ask(lines)) if w != "-"]; left = []
     if any(t.endswith("[]") for t in p["args"]):
         rng = random.Random(seed + 1)
@@ -327,10 +339,11 @@ def by_design(p, app, seed, tmp, kept, left):
 
 
 def design(p, app):
-    """The part of the test that asks the solution, where the implementation fills the holes of the contract."""
+    """The same part, but asked of the solution, where the implementation fills the holes of the contract; or a step of it."""
     f = os.path.join(app, "mil.json"); cfg = json.load(open(f, encoding="utf-8")) if os.path.isfile(f) else {}
     need(p["design"] in cfg.get("holes", []), f"{p['name']}: design: {p['design']} is not a hole of the contract. mil.json has: {', '.join(cfg.get('holes', [])) or 'none'}")
     need(os.environ.get("MIL_DESIGN_BOX"), f"{p['name']}: a part with a `design` is tested by `mil native`, `mil check` and `mil audit`, which build the design and give it a sandbox")
+    if "step_of" in p: return {**p, "imports": [cfg["solution_module"]]}
     return {**p, "matches": p["design"], "module": cfg["solution_module"], "imports": [p["module"]]}
 
 
@@ -342,10 +355,11 @@ def oracle(p, app, tmp, box=None):
     d = tempfile.mkdtemp(dir=tmp)
     def script(name):
         s = open(os.path.join(HERE, name), encoding="utf-8").read().replace("import MODULE", "\n".join("import " + m for m in [p["module"], *p.get("imports", [])])).replace("MATCHES", p["matches"])
-        f = os.path.join(d, name); open(f, "w", encoding="utf-8").write(s.replace("WHEN", f"some (Mil.Run.run {p['when']})" if "when" in p else "none").replace("CONDITION", p.get("when", p["matches"]))); return f
+        f = os.path.join(d, name); open(f, "w", encoding="utf-8").write(s.replace("WHEN", f"some (Mil.Run.run {p['when']})" if "when" in p else "none").replace("CONDITION", p.get("when", p["matches"])).replace("USEDBY", p["design"] if "step_of" in p else p["matches"])); return f
     def ran(cmd, seconds, **more):
         if box: b = json.loads(box); cmd = ["bwrap", *b[:-3], "--bind", d, d, *b[-3:], *cmd]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=seconds, **more)
+        need("type class\n  Mil.Run" not in r.stdout, f"{p['name']}: {p['matches']} takes or gives something else than numbers, truth values, pairs and lists of them, which C++ cannot be given here. Write that step of the design on numbers, and prove that it gives the same")
         need(r.returncode == 0, f"{p['name']}: the Lean definition gives no answers:\n{(r.stdout + r.stderr)[-2500:]}")
         return r.stdout
     lake = lambda *cmd, seconds=1500: ran([*([] if box else ["lake", "env"]), *cmd], seconds, cwd=app)
@@ -421,12 +435,12 @@ def sample(all_mutants, rng, most):
 
 # ---------------------------------------------------------------- one part
 
-def test_part(p, here, app, seed, most, patience, tmp):
-    n, rng = p["name"], random.Random(seed)
+def test_part(p, here, app, seed, most, patience, tmp, tested):
+    n, rng, step = p["name"], random.Random(seed), "step_of" in p
     texts = {s: open(os.path.join(here, s), encoding="utf-8").read() for s in p["sources"]}
     kept, asked, where, left = answers(p, here, app, seed, tmp)
     files, frozen = locked(app)
-    need(where.replace(".", "/") + ".lean" in files, f"{n}: {p['matches']} is defined in {where}, which the sign-off does not cover. A part must match the frozen spec")
+    need(step or where.replace(".", "/") + ".lean" in files, f"{n}: {p['matches']} is defined in {where}, which the sign-off does not cover. A part must match the frozen spec")
     need(len(kept) >= max(500, p["runs"] // 10), f"{n}: only {len(kept)} of {asked} inputs meet {p.get('when')}. Give `cases` that do")
     need(len({w for _, w in kept}) > 1, f"{n}: every answer is {kept[0][1]}: this shows nothing")
     lines, want = map(list, zip(*kept))
@@ -454,17 +468,17 @@ def test_part(p, here, app, seed, most, patience, tmp):
     print(f"{n}: agrees with {p['matches']} on {len(lines)} inputs, as it ships and with memory checks", flush=True)
 
     longer = ""
-    if "design" in p:
+    if "design" in p and not step:
         more = by_design(p, app, seed, tmp, kept, left)
         if more:
             ls, ws = map(list, zip(*more))
             for run, how in ((os.path.join(tmp, "whole", "fast-run"), "as it ships"), (os.path.join(tmp, "whole", "exact-run"), "with memory checks")):
-                bad = disagreement(run, ls, ws, patience)
+                bad = disagreement(run, ls, ws, min(patience, HUGE_SECONDS))
                 if bad: raise Differs(f"{n} is not {p['design']}, the design ({how}), on arrays of about {longest(ls[bad[0]])} elements:\n  input:  {short(ls[bad[0]])}\n  the design: {short(ws[bad[0]])}\n  {n}: {short(bad[1])}")
             longer = f", and the design in {p['design']} on {len(ls)} longer ones (up to {max(map(longest, ls))} elements)"
         print(f"{n}: the design in {p['design']} agrees with {p['matches']} on the {len(lines)} inputs{', and the part agrees with it on ' + str(len(more)) + ' longer ones' if more else ''}", flush=True)
 
-    planned, caught, survived, no_bug = sample(mutants(texts), rng, most), 0, [], 0
+    planned, caught, survived, no_bug, bugs = sample(mutants(texts), rng, most), 0, [], 0, []
     def one(m):
         work = tempfile.mkdtemp(dir=tmp)
         try: return m, judge({**texts, m[0]: m[3]}, work, limit)[0]
@@ -474,7 +488,7 @@ def test_part(p, here, app, seed, most, patience, tmp):
         while at < len(planned) and caught + len(survived) < most:
             batch = planned[at:at + min(16, most - caught - len(survived))]; at += len(batch)
             for m, v in ex.map(one, batch):
-                if v == "differs": caught += 1
+                if v == "differs": caught += 1; bugs.append(m)
                 elif v == "agrees": survived.append(m)
                 else: no_bug += 1
     total = caught + len(survived)
@@ -484,8 +498,32 @@ def test_part(p, here, app, seed, most, patience, tmp):
     print(f"{n}: {caught} of {total} planted bugs noticed ({no_bug} more changed nothing or did not compile)")
     size = f" (the longest array: {max(map(longest, lines))} elements)" if any(t.endswith("[]") for t in p["args"]) else ""
     only = f", only where {p['when']} holds" if "when" in p else ""
-    need(caught / total >= p["min_score"], f"{n}: {caught / total:.2f} of the planted bugs noticed, below {p['min_score']}. Give `cases` that reach the code above, or simplify it")
+    need(caught / total >= p["min_score"], f"{n}: {caught / total:.2f} of the planted bugs noticed, below {p['min_score']}. Give `cases` that reach the code above, or simplify it" + (". A step belongs in a header of its own, without other code" if step or p.get("steps") else ""))
+    tested[n] = {"part": p, "texts": texts, "lines": lines, "want": want, "limit": limit}
+    if step:
+        use = used(tested[p["step_of"]], bugs, tmp)
+        need(use, f"{n}: {p['step_of']} does not use it: with any of {caught} bugs in the step, its answers stay right. Put the step in a header that both have in their `sources`, and call it from {p['step_of']}")
+        print(f"{n}: {p['step_of']} uses it: {use[0]}:{use[1]}: {use[2]} makes the answers of both wrong")
+        return f"tested, not proven: {n} is {p['matches']}, a step of the design in {p['design']} (module {where}): {len(lines)} inputs{size}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), and {p['step_of']} uses it, seed {seed}"
+    if "design" in p and not p.get("steps"): only += ", no step of the design matched"
     return f"tested, not proven: {n} is {p['matches']} (module {where}{'' if frozen else ', not frozen'}): {len(lines)} inputs{size}{only}{longer}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), seed {seed}"
+
+
+def used(whole, bugs, tmp):
+    """The first of `bugs`, planted in a step, that makes the whole part wrong too, or None."""
+    p = whole["part"]
+    def wrong(m):
+        if m[0] not in whole["texts"]: return False
+        work = tempfile.mkdtemp(dir=tmp)
+        try:
+            run, _, _ = build(p, {**whole["texts"], m[0]: m[3]}, work, False)
+            return run is not None and disagreement(run, whole["lines"], whole["want"], whole["limit"]) is not None
+        finally: shutil.rmtree(work, ignore_errors=True)
+    with concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as ex:
+        for i in range(0, len(bugs), 4):
+            for m, v in zip(bugs[i:i + 4], ex.map(wrong, bugs[i:i + 4])):
+                if v: return m
+    return None
 
 
 def main():
@@ -499,11 +537,12 @@ def main():
         if not os.path.isfile(f) or open(f).read() != h:
             need(not a.audit, "native/mil_native.h is not the one for native.json: run `mil native`")
             open(f, "w").write(h); print(f"wrote {f}")
-        done = []
+        done, tested = [], {}
+        also = next((p["step_of"] for p in parts if p["name"] == a.part and "step_of" in p), None)
         with tempfile.TemporaryDirectory(prefix="mil-native-") as tmp:
             for p in parts:
                 p["header"] = h
-                if a.part in (None, p["name"]): done.append(test_part(p, here, app, seed, a.max_mutants, a.timeout, tmp))
+                if a.part in (None, p["name"]) or p["name"] == also: done.append(test_part(p, here, app, seed, a.max_mutants, a.timeout, tmp, tested))
         need(done, f"no part {a.part}")
         for l in done: print(l)
     except (Failed, KeyError, ValueError, TypeError, OSError) as e:

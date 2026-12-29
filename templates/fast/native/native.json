@@ -5,10 +5,20 @@
       "matches": "AppName.Spec.largestRise",
       "module": "AppName.Spec.Model",
       "design": "AppName.Spec.Impl.largestRise",
-      "sources": ["largest_rise.cc"],
+      "sources": ["largest_rise.cc", "step.hh"],
       "args": ["u32[]"],
       "returns": "u32",
       "cases": "cases.py"
+    },
+    {
+      "name": "rise_step",
+      "matches": "AppNameImpl.step",
+      "module": "AppNameImpl.Core",
+      "step_of": "largest_rise",
+      "sources": ["rise_step.cc", "step.hh"],
+      "args": ["u32", "u32", "u32"],
+      "returns": "u32[]",
+      "capacity": [0, 2]
     }
   ]
 }

@@ -265,16 +265,17 @@ if [ $QUICK -eq 0 ] && part fast; then
   FEXT="$(mktemp -d -t mil-ext-XXXXXX)"; FAPP="$FEXT/zfastcheck"
   trap 'rm -rf "$FEXT"; ! declare -F restore >/dev/null || restore' EXIT
   export MIL_GIT_URL="$ROOT" MIL_GIT_REV="$(git -C "$ROOT" rev-parse HEAD)"
+  check 'as expected|design' python3 -I "$ROOT/tests/native/design_test.py"
   check 'created|Try' "$MIL" init --fast Zfastcheck "$FAPP"
   check 'expected' python3 -I "$ROOT/tests/native/fast_test.py" "$FAPP"
   check 'tested|to beat' "$MIL" improve "$FAPP/mil.json" "The plain program"
   sed -i 's/^  std::string line;/  std::ios::sync_with_stdio(false);\n&/' "$FAPP/native/main.cc"
   check 'KEPT' "$MIL" improve "$FAPP/mil.json" "Let the C++ streams read in blocks"
-  cp "$FAPP/native/largest_rise.cc" "$FEXT/right.cc"
-  sed -i 's/if (r < lowest) lowest = r;/if (r < lowest) lowest = r, best = 0;/' "$FAPP/native/largest_rise.cc"
+  cp "$FAPP/native/step.hh" "$FEXT/right.cc"
+  sed -i 's/if (r < lowest) lowest = r;/if (r < lowest) lowest = r, best = 0;/' "$FAPP/native/step.hh"
   if "$MIL" improve "$FAPP/mil.json" "Forget the best rise at a new lowest reading" >"$FEXT/log" 2>&1 || ! grep -q 'idea 3 REJECTED before measuring' "$FEXT/log"; then echo "FAILED: a wrong idea was not rejected"; tail -20 "$FEXT/log"; exit 1; fi
   check 'best version|is version' "$MIL" improve --restore "$FAPP/mil.json"
-  cmp "$FAPP/native/largest_rise.cc" "$FEXT/right.cc" || { echo "FAILED: the best version did not come back"; exit 1; }
+  cmp "$FAPP/native/step.hh" "$FEXT/right.cc" || { echo "FAILED: the best version did not come back"; exit 1; }
   echo "a wrong idea: rejected, and the best version is back"
   sed -i 's/Zfastcheck.Spec.largestRise/Zfastcheck.Spec.oldName/' "$FAPP/goal.json"
   if "$MIL" freeze "$FAPP/mil.json" ci-fast-check >"$FEXT/log" 2>&1 || ! grep -q 'the goal cannot be used' "$FEXT/log" || [ -e "$FAPP/spec.lock" ]; then echo "FAILED: a goal that names no rule was signed"; tail -20 "$FEXT/log"; exit 1; fi
