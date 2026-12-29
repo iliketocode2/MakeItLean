@@ -5,6 +5,8 @@ import Mil.Upgrade
 
     mil init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir>
                                       create an app from templates/app (on the LeanKV substrate),
+                                      templates/fast (a fast program: a plain rule, a proven
+                                      design, C++, a goal and a workload),
                                       templates/pure (one pure function) or templates/lib (a
                                       library of related functions, each equal to a reference)
     mil solution <app>/mil.json       generate the comparator solution module from the hole files

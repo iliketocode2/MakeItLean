@@ -39,7 +39,7 @@ jobs:
       - name: Install Lean and the sandbox
         run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap python3
+          sudo apt-get install -y bubblewrap python3 g++
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"

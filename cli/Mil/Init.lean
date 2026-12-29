@@ -189,6 +189,11 @@ def init (name dir : String) (template : String := "app") (agent : Option String
     IO.FS.writeFile (oraclePath cfg dir) (oracleSource cfg s)
   let how := if inside then "framework by relative path" else s!"framework from {url} at {rev.take 12}"
   IO.println s!"created {dir} (spec package; implementation in {dir}/impl; {how}). Next: write REQUIREMENTS.md (Stage 0)."
+  if template == "fast" then IO.println s!"Try the example first, before you change anything:
+  mil improve {dir}/mil.json \"The plain program\"        # test it, measure it: the version to beat
+Then add `std::ios::sync_with_stdio(false);` as the first line of main() in {dir}/native/main.cc, and
+  mil improve {dir}/mil.json \"Read in blocks\"           # is it still right, and is it faster?
+How to put your own rule in its place: {root}/docs/OPTIMIZE.md"
   if let some a := agent then
     if inside then IO.println "--agent: inside the checkout the repository's own AGENTS.md and .claude/ apply; nothing written"
     else agentSetup a root absDir

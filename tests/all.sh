@@ -8,6 +8,7 @@
 #                             core         the framework, LeanKV, C and C++ parts, the fast web server (steps 0 to 4c)
 #                             apps         Ledger and Counter, and their real-file tests (5 to 7b)
 #                             fresh        new apps from the templates, versions, apps outside the checkout (8, 8b, 8c, 8e, 9)
+#                             fast         a new fast program, outside the checkout, from `mil init --fast` to its audit (10)
 #                             cheats       the cheat suite (8d); cheats:2/4 is the second quarter of it
 #
 # Order: the framework's own gates first (if they are broken, no app result means anything),
@@ -23,7 +24,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[[ "$PART" =~ ^(all|core|apps|fresh|cheats(:[1-9]/[1-9])?)$ ]] || { echo "unknown part $PART"; exit 2; }
+[[ "$PART" =~ ^(all|core|apps|fresh|fast|cheats(:[1-9]/[1-9])?)$ ]] || { echo "unknown part $PART"; exit 2; }
 part() { [ "$PART" = all ] || [ "${PART%%:*}" = "$1" ]; }
 cd "$ROOT"
 MIL="$ROOT/cli/.lake/build/bin/mil"
@@ -256,6 +257,28 @@ PY2
   "$MIL" freeze "$EXT/repo/rules/zextpure/mil.json" ci-external-check > "$EXT/frozen"; cat "$EXT/frozen"
   check 'mil-audit' tests/bridge/ci.py "$EXT/repo/rules/zextpure" "$(grep -oE '[0-9a-f]{64}' "$EXT/frozen" | head -1)"
   unset MIL_GIT_URL MIL_GIT_REV GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+fi
+
+if [ $QUICK -eq 0 ] && part fast; then
+  step "10. A fresh fast program (mil init --fast), outside the checkout: its workload, a good idea, a wrong one, audit"
+  FEXT="$(mktemp -d -t mil-ext-XXXXXX)"; FAPP="$FEXT/zfastcheck"
+  trap 'rm -rf "$FEXT"; ! declare -F restore >/dev/null || restore' EXIT
+  export MIL_GIT_URL="$ROOT" MIL_GIT_REV="$(git -C "$ROOT" rev-parse HEAD)"
+  check 'created|Try' "$MIL" init --fast Zfastcheck "$FAPP"
+  check 'expected' python3 -I "$ROOT/tests/native/fast_test.py" "$FAPP"
+  check 'tested|to beat' "$MIL" improve "$FAPP/mil.json" "The plain program"
+  sed -i 's/^  std::string line;/  std::ios::sync_with_stdio(false);\n&/' "$FAPP/native/main.cc"
+  check 'KEPT' "$MIL" improve "$FAPP/mil.json" "Let the C++ streams read in blocks"
+  cp "$FAPP/native/largest_rise.cc" "$FEXT/right.cc"
+  sed -i 's/if (r < lowest) lowest = r;/if (r < lowest) lowest = r, best = 0;/' "$FAPP/native/largest_rise.cc"
+  if "$MIL" improve "$FAPP/mil.json" "Forget the best rise at a new lowest reading" >"$FEXT/log" 2>&1 || ! grep -q 'idea 3 REJECTED before measuring' "$FEXT/log"; then echo "FAILED: a wrong idea was not rejected"; tail -20 "$FEXT/log"; exit 1; fi
+  check 'best version|is version' "$MIL" improve --restore "$FAPP/mil.json"
+  cmp "$FAPP/native/largest_rise.cc" "$FEXT/right.cc" || { echo "FAILED: the best version did not come back"; exit 1; }
+  echo "a wrong idea: rejected, and the best version is back"
+  check 'wrote SPEC_REVIEW' "$MIL" review "$FAPP/mil.json"
+  "$MIL" freeze "$FAPP/mil.json" ci-fast-check > "$FEXT/frozen" || { cat "$FEXT/frozen"; exit 1; }
+  check 'proven|measured|AUDIT' "$MIL" audit --lock "$(grep -oE '[0-9a-f]{64}' "$FEXT/frozen" | head -1)" "$FAPP/mil.json"
+  unset MIL_GIT_URL MIL_GIT_REV
 fi
 
 [ "$PART" = all ] && printf '\nALL CHECKS PASSED\n' || printf '\nCHECKS PASSED: %s\n' "$PART"
