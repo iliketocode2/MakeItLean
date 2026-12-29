@@ -324,20 +324,60 @@ def checkShellHelpers (env : Environment) (entry : Name) (holes pfxs : List Name
       if seen.contains n || !(inImpl n || roots.contains n) then continue
       seen := seen.insert n
       if let some (.defnInfo d) := env.find? n then todo := d.value.getUsedConstants.toList ++ todo
-      if let some (.opaqueInfo d) := env.find? n then todo := d.value.getUsedConstants.toList ++ todo
+      -- a `partial` function: its value is a stand-in, and what runs is `f._unsafe_rec`
+      if let some (.opaqueInfo d) := env.find? n then
+        todo := (.str n "_unsafe_rec") :: d.value.getUsedConstants.toList ++ todo
     return seen
   let proven := reach holes
   let isType (t : Expr) : Bool := Id.run do
     let mut t := t
     while t.isForall do t := t.bindingBody!
     return t.isSort
+  -- reading a field, or telling constructors apart, computes nothing of its own
+  let isAccess (n : Name) (value : Expr) : Bool := Id.run do
+    let some (.inductInfo _) := env.find? n.getPrefix | return false
+    if [`casesOn, `recOn, `noConfusion, `noConfusionType].any (·.isSuffixOf n) then return true
+    let mut v := value
+    while v.isLambda do v := v.bindingBody!
+    return match v with
+      | .proj t _ (.bvar 0) => t == n.getPrefix
+      | _ => false
   let bad := (reach [entry]).toList.filter fun n =>
     !proven.contains n && (moduleOf env n).any (fun m => pfxs.any (·.isPrefixOf m)) && !isCompilerMade env n &&
       match env.find? n with
-      | some (.defnInfo d) => !isType d.type
+      | some (.defnInfo d) => !isType d.type && !isAccess n d.value
       | _ => false
   if bad.isEmpty then return "Shell-helper gate: OK (in the verified modules, the shell runs only code the filled holes use)"
   throw #[s!"Shell-helper gate FAILED: the shell runs {bad}, from the verified modules, but no filled hole uses it: nothing proves it, and the self-test does not test those files. Move it to the shell (Text.lean, Shell.lean or a file of its own)"]
+
+/-- Which function of the implementation each hole was filled with, as the comparator judged it: read from the
+compiled solution, not from the text of `fill.json`, whose names mean what the namespaces around them make of them. -/
+def fillReport (env : Environment) (holes : List Name) : Except (Array String) String := do
+  let mut out := []
+  for h in holes do
+    let some (.defnInfo d) := env.find? h | throw #[s!"the solution does not define {h}"]
+    let mut v := d.value
+    while v.isLambda || v.isMData do v := if v.isLambda then v.bindingBody! else v.mdataExpr!
+    let filler := match v.getAppFn with
+      | .const n _ => (moduleOf env n).map fun m => s!"{n} (module {m})"
+      | _ => none
+    out := out ++ [s!"proven: {h} is {filler.getD "an expression written in fill.json"}"]
+  return "\n".intercalate out
+
+/-- How a number or a text of the core library is turned into JSON is the library's to say: an instance in the
+implementation would change what the bridge prints, or reads, for the results of the proven functions. -/
+def checkJson (env : Environment) (implMods : NameSet) : Except (Array String) String := do
+  let mut bad := #[]
+  for (n, ci) in env.constants.toList do
+    unless (moduleOf env n).any implMods.contains do continue
+    let mut t := ci.type
+    while t.isForall do t := t.bindingBody!
+    unless t.isAppOf `Lean.ToJson || t.isAppOf `Lean.FromJson do continue
+    let own := match t.appArg!.getAppFn with
+      | .const c _ => (moduleOf env c).any implMods.contains
+      | _ => false
+    unless own do bad := bad.push s!"JSON gate FAILED: {n} changes how {t.appArg!} is written or read as JSON. The implementation may define that only for its own types"
+  if bad.isEmpty then return "JSON gate: OK (the library's own formats)" else throw bad
 
 /-- The unproven-theorem gate: every theorem outside the core library, and in the implementation every
 definition too (a `def` can hold a proof, and `local csimp` lemmas are recorded nowhere), rests on the three
@@ -372,7 +412,7 @@ with an underscore, an inner capital (`pickOk`) or a dot path (`LedgerImpl.pick`
 def looksLikeLeanName (tok : String) : Bool :=
   let cs := tok.toList
   let identChar (c : Char) := c.isAlphanum || c == '_' || c == '.' || c == '\'' || c == '!' || c == '?'
-  let exts := [".lean", ".md", ".c", ".h", ".sh", ".py", ".json", ".log", ".lock", ".txt", ".ts", ".js", ".mjs",
+  let exts := [".lean", ".md", ".c", ".h", ".cc", ".cpp", ".hh", ".sh", ".py", ".json", ".log", ".lock", ".txt", ".ts", ".js", ".mjs",
     ".cjs", ".yml", ".yaml", ".toml"]
   match cs with
   | [] => false
@@ -390,8 +430,8 @@ def codeSpans (s : String) : List String :=
 
 /-- The trust gate: every name in a code span of the trust manifest at `path` that looks like a
 Lean name exists in the environment (as a full name or a namespace suffix), unless it names a file
-under `dir`. -/
-def checkTrustCites (env : Environment) (path dir : String) : IO (Except (Array String) String) := do
+under `dir` or a part in another language (`native`, which `mil native` tests). -/
+def checkTrustCites (env : Environment) (path dir : String) (native : List String := []) : IO (Except (Array String) String) := do
   unless ← System.FilePath.pathExists path do
     return .error #[s!"Trust gate: {path} does not exist (Stage 6 requires a trust manifest)"]
   let text ← IO.FS.readFile path
@@ -408,7 +448,7 @@ def checkTrustCites (env : Environment) (path dir : String) : IO (Except (Array 
   let fieldOk (t : String) : Bool := match t.splitOn "." with
     | [v, f] => v.length ≤ 3 && v.toList.all Char.isLower && suffixes.contains f
     | _ => false
-  let missing := toks.filter fun t => !suffixes.contains t && !files.contains t && !fieldOk t
+  let missing := toks.filter fun t => !suffixes.contains t && !files.contains t && !native.contains t && !fieldOk t
   if missing.isEmpty then return .ok s!"Trust gate: OK ({toks.length} cited names exist)"
   return .error #[s!"Trust gate: {path} cites names that do not exist: {missing}"]
 
@@ -463,10 +503,12 @@ def cleanMain (args : List String) : IO UInt32 := do
   if let some (.arr ps) := opt "pins" then
     for p in ps do
       out := out ++ [checkPin env (← str p "statement").toName (← str p "proof").toName (← names p "args")]
-  if let some t := opt "trust" then out := out ++ [← checkTrustCites env (← str t "path") (← str t "dir")]
+  if let some t := opt "trust" then out := out ++ [← checkTrustCites env (← str t "path") (← str t "dir") ((t.getObjValAs? (List String) "native").toOption.getD [])]
   if let some c := opt "calls" then
     out := out ++ [checkShellCalls env (← str c "entry").toName (← str c "root").toName (← names c "want")]
     out := out ++ [checkShellHelpers env (← str c "entry").toName (← names c "holes") (← names c "proven") implMods]
+  if let some hs := opt "fills" then
+    out := out ++ [fillReport env ((← IO.ofExcept (fromJson? hs : Except String (List String))).map String.toName), checkJson env implMods]
   if (opt "unproven").isSome then out := out ++ [← checkNoUnproven env (!implMods.contains ·)]
   if implMods.isEmpty then IO.eprintln "clean audit: none of the implementation's modules is loaded"; return 2
   let mut code := 0

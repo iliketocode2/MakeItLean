@@ -2,9 +2,11 @@
 
 MakeItLean lets an AI coding agent build a program **spec-first in Lean 4**. You say what the program
 must do; the agent writes a precise spec; you approve it; then the agent writes the code and proves
-it meets that spec, and `mil` checks the proofs independently. You do two things nobody else can:
-approve the requirements, and sign off the spec. This guide is about doing both well.
+it meets that spec, and `mil` checks the proofs independently. Then the agents make it fast, and keep only
+changes that are still right and measurably better. You do two things nobody else can: approve the
+requirements, and sign off the spec and the goal. This guide is about doing both well.
 
+- **Making it fast, step by step: [OPTIMIZE.md](OPTIMIZE.md).**
 - What an audit guarantees and what it does not: [GUARANTEES.md](GUARANTEES.md).
 - Calling a proven rule from your application, and checking it in CI: [INTEGRATION.md](INTEGRATION.md).
 - The agent's own instructions: [agents/AGENTS.md](../agents/AGENTS.md) (you do not need to read them).
@@ -13,7 +15,7 @@ approve the requirements, and sign off the spec. This guide is about doing both 
 **Linux or WSL (native):**
 ```bash
 curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
-sudo apt-get install -y bubblewrap python3 git
+sudo apt-get install -y bubblewrap python3 git g++
 git clone https://github.com/iliketocode2/MakeItLean.git ~/MakeItLean
 cd ~/MakeItLean/cli && lake build
 export PATH="$HOME/MakeItLean/cli/.lake/build/bin:$PATH"
@@ -92,8 +94,8 @@ is how the audit tells your lock from a forged one.
 - `mil check mil.json` (about a minute): everything the audit checks except the lock, the paranoid
   checker and the shell self-test. The agent's development loop.
 - `mil audit --lock <id> mil.json` (a few minutes): the release check, against the lock id you kept.
-  Without `--lock` it still runs, and prints the id it passed against for you to compare. It deletes the app's
-  `.lake` folders and builds everything again, dependencies included, so do not keep edits there.
+  Without `--lock` it still runs, and prints the id it passed against for you to compare. It works on a
+  clean copy of the app and leaves the programs it built in `.lake/audited`. Ship those.
 - When it prints **AUDIT PASSED**, read `TRUST.md`: each requirement with its status (Proven, Tested
   against the model, Tested, Trusted) and the evidence. See [GUARANTEES.md](GUARANTEES.md).
 
@@ -117,7 +119,7 @@ is how the audit tells your lock from a forged one.
 | `spec lock: … outside …` / `… depends on … by path` | part of the spec is where the review does not show it, or in a package the lock cannot cover | move it into `<App>/Spec/`, or require the package by git at a commit |
 | `REJECTED: … sorryAx` / `statement do not match` | a proof is missing, or a theorem was changed | the agent finishes or fixes the proof; it must not change the frozen statement |
 | `REJECTED (no error lines: check the environment …)` | the checker's sandbox could not start | `mil doctor`; inside another agent's sandbox, run `mil` outside it |
-| `build script check: …` | `impl/lakefile.lean` holds something other than plain declarations, which could run code, or `srcDir`, which could give a module two sources | keep to `package`, `lean_lib` and `lean_exe` with literal `roots`, `globs`, `root`, `exeName`, `supportInterpreter`, `packagesDir`, `leanOptions`, `version`, `description` or `keywords`; put C code or build logic in a dependency of the spec package |
+| `build script check: …` | a `lakefile.lean` holds something other than plain declarations, which could run code, or `srcDir`, which could give a module two sources | keep to `package`, `lean_lib` and `lean_exe` with literal `roots`, `globs`, `root`, `exeName`, `supportInterpreter`, `packagesDir`, `leanOptions`, `version`, `description` or `keywords`; put C code or build logic in a dependency of the spec package |
 | `… failed in the implementation's sandbox` | the build failed; the lines above say why. `read-only file system` or `network`: the code tries to do more than compile | fix the code; `mil doctor` if the sandbox itself cannot start |
 | `dependency check: …` | the implementation's build setup differs from the spec's | restore `impl/lakefile.lean` (it requires only the spec package) and run `lake update` in `impl/` |
 | `Verified-code audit FAILED: implemented_by / extern / partial …` | verified code would run something other than what was proven | remove the construct from verified code |

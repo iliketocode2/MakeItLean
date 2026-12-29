@@ -57,6 +57,15 @@ with tempfile.TemporaryDirectory() as d:
     check("an extra line is nobody's answer", raises(NoAnswer, lambda: b.call("echo", n=8)) and b.call("echo", n=8) == 8)
     for x in (10.0, 1e16, float("nan"), [1, 2.5], {"k": 0.1}):
         check(f"{x} is never sent", raises(TypeError, lambda: b.call("echo", n=x)))
+    # a wrapper script: the program it starts must die with it, or its open pipe holds the answer back
+    wrapper = os.path.join(d, "wrapper")
+    with open(wrapper, "w") as f: f.write(f"#!/bin/sh\n{program}\nexit 0\n")
+    os.chmod(wrapper, 0o755)
+    w = Bridge(wrapper, timeout=1.0)
+    start = time.monotonic()
+    check("behind a wrapper script: an answer", w.call("echo", n=4) == 4)
+    check("behind a wrapper script: the timeout holds", raises(NoAnswer, lambda: w.call("hang")) and time.monotonic() - start < 2.5)
+    w.close()
     check("a field named like the protocol's is refused", raises(TypeError, lambda: b.call("echo", id=3)))
     check("a large request and reply", b.call("echo", n="x" * 5_000_000) == "x" * 5_000_000)
     check("a missing program is an error", raises(NoAnswer, lambda: Bridge(d + "/none").call("echo")))

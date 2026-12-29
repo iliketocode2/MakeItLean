@@ -19,17 +19,17 @@ What each part rests on:
 | Your application | your code | your own tests |
 
 ## 1. Choose the rule
-Start with one small rule where a wrong answer costs money: splitting a tax total across invoice lines,
+Start with one small rule where a wrong answer hurts: dividing jobs between workers by their weights,
 applying a discount cap, allocating a payment. A good first rule:
 - **Is a calculation.** Everything it needs is in the request, with no database, clock or network.
-- **Uses whole numbers.** Send money as cents and rates as basis points. The bridge refuses decimals.
+- **Uses whole numbers.** Send milliseconds, not seconds with a decimal point. The bridge refuses decimals.
 - **Has exactly one right answer for each request.** "The shares add up to the total, and each is within one
   cent of its exact value" has several: any line could get the leftover cent. A later version of the code
   could move that cent and still pass every check. Say who gets it, for example "round every share down,
-  then give the leftover cents to the first lines, one each".
+  then give the leftover jobs to the first workers, one each".
 
 ```bash
-mil init --pure --agent claude InvoiceSplit rules/invoicesplit    # one function
+mil init --pure --agent claude JobSplit rules/jobsplit    # one function
 mil init --lib --agent claude Pricing rules/pricing               # several related functions
 ```
 Then follow [GUIDE.md](GUIDE.md) up to `AUDIT PASSED`. For a program that keeps its own data (`mil init`
@@ -43,7 +43,7 @@ bridge. Change three files when you replace the example (your agent can do it; y
 
 | File | What it holds |
 |---|---|
-| `Main.lean` | Lists each function with its fields, checks the precondition, calls the proven function by the spec's name (`Impl.splitTax`). Keep all other logic out: nothing here is proven. |
+| `Main.lean` | Lists each function with its fields, checks the precondition, calls the proven function by the spec's name (`Impl.splitJobs`). Keep all other logic out: nothing here is proven. |
 | `Check.lean` | The checker, for tests only. It judges answers by the frozen spec and must not import the implementation. |
 | `cases.py` | Worked examples copied from `REQUIREMENTS.md`, wrong answers, requests to refuse, and a generator of random requests. |
 
@@ -51,12 +51,13 @@ The example's function, `maxOf`, is also named in `mil.json`, `impl/fill.json`, 
 the files in `<App>/Spec/`, `<App>/SpecCritic/` and `impl/<App>Impl/`.
 
 ```bash
-cd rules/invoicesplit/bridge
+cd rules/jobsplit/bridge
 lake build && python3 test.py
 ```
 The test sends 20,000 random requests to the program you will ship, and the checker judges every reply. It also
-leaves out and mistypes every field of every example, and fails if a function has no examples. The program is
-`bridge/.lake/build/bin/invoiceSplit-bridge` (the app's name with a small first letter).
+leaves out and mistypes every field of every example, and fails if a function has no examples. `mil audit` builds and
+tests the bridge again, from the audited files. **The program to ship is the one it leaves in
+`.lake/audited/jobSplit-bridge`** (the app's name with a small first letter).
 
 When you review the bridge, look for these:
 - **The precondition is checked before every call.** The proof says nothing about other inputs.
@@ -68,10 +69,10 @@ When you review the bridge, look for these:
 ## 3. Call it from your application
 In Python, copy `bridge/client.py` into your application:
 ```python
-rules = Bridge("/opt/rules/invoicesplit-bridge", timeout=2.0)
+rules = Bridge("/opt/rules/jobsplit-bridge", timeout=2.0)
 
 try:
-    shares = rules.call("splitTax", tax=825, lines=[1000, 2500])
+    shares = rules.call("splitJobs", jobs=825, weights=[1000, 2500])
 except Refused:    # the rule does not allow these inputs: a bug in the caller, or bad data
     ...
 except NoAnswer:   # the program crashed, was busy or took too long: retry, or stop
@@ -79,12 +80,12 @@ except NoAnswer:   # the program crashed, was busy or took too long: retry, or s
 ```
 The names above are examples. Calls take turns, and `timeout` covers the wait. If many threads call at once,
 create several `Bridge` objects. Four habits matter more than the code:
-- **Decide what happens without an answer.** For money, stop and report it. Falling back to an older,
+- **Decide what happens without an answer.** Often the best is to stop and report it. Falling back to an older,
   unproven calculation gives that calculation's bugs back to you, silently.
 - **Recheck what is cheap to check**, such as `sum(shares) == 825`. It catches the wrong field being sent.
 - **Store the result, and do not compute it again later.** An old invoice or a refund should use the amounts
   that were charged, even after the rule changes.
-- **Convert at the edge.** Turn decimals into cents once, before the call, with a rounding rule you chose.
+- **Convert at the edge.** Turn decimals into whole numbers of a smaller unit once, before the call, with a rounding rule you chose.
 
 **In another language**, the protocol is one JSON object per line each way. A client must:
 1. put a new `id` in each request, and accept only an answer that repeats it. Send one request at a time;
@@ -92,17 +93,18 @@ create several `Bridge` objects. Four habits matter more than the code:
    next call can read the previous call's answer;
 3. start its own program in each process (web servers often fork their workers);
 4. keep whole numbers exact. JavaScript's `JSON.parse` rounds numbers above 2^53;
-5. send cents, never dollars with a decimal point. The program refuses `10.5`, but `1e3` is a whole number to it.
+5. send whole numbers, never a decimal point. The program refuses `10.5`, but `1e3` is a whole number to it.
 
 ## 4. Check it on every change
 Outside the MakeItLean checkout, `mil init` also writes `ci/mil-audit.yml`, a GitHub Actions workflow. On
-every push it audits the app against your lock id, builds the bridge from the same commit, tests it, and
-keeps the tested program as a download. Run `mil init` inside your repository (after `git init`), so that the
+every push it audits the app against your lock id, bridge included, and keeps the audited program as a download. Run `mil init` inside your repository (after `git init`), so that the
 workflow knows where the app is; otherwise correct its `APP` line.
 
 1. Copy it to `.github/workflows/mil-audit-<App>.yml` at the top of your repository.
-2. Add the repository variable it names (`MIL_LOCK_<App>`), with the lock id `mil freeze` printed. An
-   agent that can only push code cannot change it there.
+2. Add the repository variable it names (`MIL_LOCK_<App>`), with the lock id `mil freeze` printed.
+   **Anyone who can push to the repository can change such a variable** (GitHub asks only for write access). If an
+   agent has a token with that access, compare the lock id in the log with the one you kept, or keep the variable
+   in a GitHub environment, which only repository administrators can change.
 3. Require the check before merging, and require a person's review of changes to `.github/`, the app's
    `Spec/` and `spec.lock`, and `bridge/`. **An agent that can change the workflow without review can
    switch the check off.**

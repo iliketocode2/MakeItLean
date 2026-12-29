@@ -40,7 +40,7 @@ def main():
 
     # which function was proven is decided by `mil`, in the module it generates
     source = open(os.path.join(HERE, "Main.lean")).read()
-    code = re.sub(r"/-.*?-/|--[^\n]*", "", source, flags=re.S)
+    code = re.sub(r'"(?:\\.|[^"\\])*"|/-.*?-/|--[^\n]*', "", source, flags=re.S)
     if "import AppNameSol.Holes" not in code or "AppNameImpl" in code:
         fail("Main.lean must call the functions by the spec's names, from AppNameSol.Holes, not from AppNameImpl")
     functions = dict(bridge.call("functions"))

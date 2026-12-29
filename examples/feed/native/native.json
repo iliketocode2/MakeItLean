@@ -1,0 +1,61 @@
+{
+  "parts": [
+    {
+      "name": "feed_once",
+      "matches": "Feed.Spec.feed",
+      "module": "Feed.Spec.Model",
+      "sources": [
+        "feed.cc",
+        "feed.hh"
+      ],
+      "args": [
+        "u32[]",
+        "u32[]",
+        "u32[]",
+        "u32"
+      ],
+      "returns": "u32[]",
+      "capacity": [
+        0,
+        20
+      ],
+      "cases": "cases.py"
+    },
+    {
+      "name": "followed_once",
+      "matches": "Feed.Spec.followedBy",
+      "module": "Feed.Spec.Model",
+      "sources": [
+        "follows.cc",
+        "follows.hh"
+      ],
+      "args": [
+        "u32[]",
+        "u32[]",
+        "u32"
+      ],
+      "returns": "u32[]",
+      "capacity": [
+        1,
+        0
+      ],
+      "cases": "cases.py"
+    },
+    {
+      "name": "render",
+      "matches": "Feed.Spec.render",
+      "module": "Feed.Spec.Model",
+      "sources": [
+        "render.cc"
+      ],
+      "args": [
+        "u32[]"
+      ],
+      "returns": "u8[]",
+      "capacity": [
+        11,
+        2
+      ]
+    }
+  ]
+}

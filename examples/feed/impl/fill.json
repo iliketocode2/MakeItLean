@@ -1,0 +1,8 @@
+{
+  "holes": {
+    "Feed.Spec.Impl.feed": "FeedImpl.feed authors times follows before"
+  },
+  "obligations": {
+    "Feed.Spec.impl_feed_ok": "FeedImpl.feed_ok authors times follows before"
+  }
+}

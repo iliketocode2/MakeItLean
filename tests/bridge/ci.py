@@ -45,15 +45,12 @@ with tempfile.TemporaryDirectory(prefix="mil-ci-") as d:
     git("add", "-f", forged, cwd=d + "/repo")
     if "is committed" not in run("Audit", False, LOCK=lock): sys.exit("FAILED: committed build output: the wrong error")
     git("rm", "-qf", forged, cwd=d + "/repo")
-    out = run("Audit", LOCK=lock) + run("Bridge")
+    # a copy of the framework in the app's folder, as an earlier build would leave it, is not used: this one is no Lean
+    fake = f"{d}/repo/{env['APP']}/.lake/packages/makeitlean/lean/MakeItLean/Gates.lean"
+    os.makedirs(os.path.dirname(fake)); open(fake, "w").write("not Lean\n")
+    out = run("Audit", LOCK=lock) + run("Pack the audited programs")
     for want in ("AUDIT PASSED", "bridge test: PASSED"):
         if want not in out: sys.exit(f"FAILED: the workflow never said {want}")
-    # an edited copy of the framework in the app's folder is replaced, not believed
-    gates = [os.path.join(p, "Gates.lean") for p, _, fs in os.walk(f"{d}/repo/{env['APP']}/.lake/packages") if "Gates.lean" in fs and p.endswith("/MakeItLean")]
-    if len(gates) != 1: sys.exit(f"FAILED: the app's copy of the framework: {gates}")
-    honest = open(gates[0]).read(); open(gates[0], "a").write("-- edited\n")
-    run("Audit", LOCK=lock)
-    if open(gates[0]).read() != honest: sys.exit("FAILED: the audit used an edited copy of the framework")
     got = subprocess.run(f"tar -xzf *-bridge.tgz && echo '{{\"fn\":\"functions\"}}' | ./*-bridge", shell=True, cwd=d, capture_output=True, text=True)
     if '"ok"' not in got.stdout: sys.exit(f"FAILED: the program to download does not run: {got.stderr}")
 print("ci/mil-audit.yml: a fresh clone is audited, its bridge passes and the download runs; a missing or wrong lock id and committed build output fail")

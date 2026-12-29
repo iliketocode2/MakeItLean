@@ -66,9 +66,18 @@ sign-off, with one exception (the first point). An honest app may still need a c
   directory. `serve` must answer and flush each line before it reads the next, and an answered command must be on disk.
 - **The self-test changes every file the shell is built from**, not only `Shell.lean` and `Text.lean` (the
   modules the audit verifies excepted). An app with more shell files may have new survivors to explain in `TRUST.md`.
-- **`mil audit` starts from a clean build**: it removes the app's `.lake` and `impl/.lake`, other programs built
-  there included, and fetches the dependencies again at the locked commits. The framework comes from `mil`'s own
-  checkout when that has the commit; anything else needs the network.
+- **`mil audit` works on a clean copy** and leaves the app's own folders alone. It reads the locked files,
+  `SpecCritic/`, `impl/`, `bridge/` and the `.md` files beside `mil.json`; links are refused. Dependencies are fetched
+  again at the locked commits: the framework from `mil`'s own checkout when that has the commit, anything else from
+  the network. The programs it built are in `.lake/audited`: use those, not an older build in `impl/.lake`.
+- **The spec's and the bridge's lakefiles follow the same rules as `impl/`'s**, `packagesDir` is the shared
+  `.lake/packages` or absent, and only the framework's own packages may be required by path.
+- **The audit builds and tests `bridge/`** when there is one. `bridge/lake-manifest.json` is not read.
+- **`mil freeze` refuses a spec that differs from the one `SPEC_REVIEW.md` shows.** Run `mil review` again after any
+  change to a locked file. A page from an earlier `mil` has to be made again.
+- New: parts in C and C++ (`native/`, `mil native`), a signed goal (`goal.json`), `mil bench` and `mil improve`
+  (docs/OPTIMIZE.md). Apps without them need nothing.
+- **An implementation may not define `ToJson` or `FromJson` for the library's own types**, such as `Int`.
 - **The shell may not use unproven code from a verified module** (such as `Core.lean`). Move it to a shell file.
 - **`impl/lean-toolchain` must name the same Lean as the spec's.**
 - **The bridge protocol**: a reply repeats the request's `id`, and unknown fields are refused. `Main.lean` calls
@@ -119,6 +128,6 @@ The first versioned release. Audit-contract changes, all of which apply to apps 
 
 ## Making a release (maintainers)
 1. Update `VERSION` and this file's release notes (every audit-contract change).
-2. If old apps no longer meet the contract, raise `minSupported` in `cli/Mil/Main.lean`.
+2. If old apps no longer meet the contract, raise `minSupported` in `cli/Mil/Config.lean`.
 3. `tests/all.sh` green.
 4. Commit, tag `v<version>`, push the tag.

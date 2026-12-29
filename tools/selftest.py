@@ -61,22 +61,51 @@ def write(path, text):
     with open(path, "w", encoding="utf-8", newline="") as f: f.write(text)
 
 
+RAW = re.compile(r'r(#*)"')
+
+
 def code_mask(src):
     """For each character, True if it is code: not in a comment and not on an import/open line."""
-    mask = [True] * len(src)
-    i, n, in_str = 0, len(src), False
+    return scan(src)[0]
+
+
+def without_comments(src):
+    """The source with a space for every character this script takes for a comment. Which strings hold code in
+    braces (`throwError "{x}"`) only Lean knows, and a wrong guess can take code for a comment, which would
+    then get no mutants. So `main` compiles this too: the program must come out the same."""
+    comment = scan(src)[1]
+    return "".join(" " if k and c not in "\r\n" else c for c, k in zip(src, comment))
+
+
+def scan(src):
+    mask, comment = [True] * len(src), [False] * len(src)
+    i, n = 0, len(src)
+    stack = []  # open strings that take code in braces: the depth of braces inside, or None in their text
+    in_str = False
     while i < n:
         c = src[i]
-        if in_str:
+        if in_str or (stack and stack[-1] is None):
             if c == "\\": i += 2; continue
-            if c == '"': in_str = False
+            if c == '"':
+                if in_str: in_str = False
+                else: stack.pop()
+            elif c == "{" and not in_str: stack[-1] = 0
             i += 1; continue
-        if c == '"': in_str = True; i += 1; continue
+        raw = RAW.match(src, i)
+        if raw and not (i and (src[i - 1].isalnum() or src[i - 1] in "_'!")):
+            j = src.find('"' + raw.group(1), raw.end())
+            i = n if j < 0 else j + 1 + len(raw.group(1)); continue
+        if c == '"':
+            if i and src[i - 1] == "!": stack.append(None)
+            else: in_str = True
+            i += 1; continue
+        if stack and c == "{": stack[-1] += 1
+        if stack and c == "}": stack[-1] = stack[-1] - 1 if stack[-1] else None; i += 1; continue
         char = CHAR.match(src, i)  # '"' opens no string (and the ' of a name such as x' no character)
         if char and not (i and (src[i - 1].isalnum() or src[i - 1] in "_'")): i = char.end(); continue
         if src.startswith("--", i):
             j = src.find("\n", i); j = n if j < 0 else j
-            for k in range(i, j): mask[k] = False
+            for k in range(i, j): mask[k], comment[k] = False, True
             i = j; continue
         if src.startswith("/-", i):  # block, doc and module comments (nested)
             depth, j = 0, i
@@ -87,15 +116,15 @@ def code_mask(src):
                     if depth == 0: break
                     continue
                 j += 1
-            for k in range(i, j): mask[k] = False
+            for k in range(i, j): mask[k], comment[k] = False, True
             i = j; continue
         i += 1
     pos = 0
     for line in src.split("\n"):
-        if re.match(r"\s*(import|open|namespace|end|set_option)\b", line):
+        if re.fullmatch(r"\s*(import|open|namespace|end|set_option)\b[\w\s.'«»()]*", line) and not re.search(r"\bin\s+\S|\bdef\b", line):
             for k in range(pos, pos + len(line)): mask[k] = False
         pos += len(line) + 1
-    return mask
+    return mask, comment
 
 
 def sites(path):
@@ -249,6 +278,17 @@ def main():
         for t in (cli_target, oracle_target):
             built, log = lake_build(impl, t)
             if not built: print(f"selftest: `lake build {t}` failed:\n{log[-2000:]}"); sys.exit(1)
+        # (lines in any order: the compiler may release two variables in either. Code that was left out has fewer)
+        compiled = lambda: [sorted(read(os.path.join(impl, ".lake", "build", "ir", os.path.splitext(f)[0] + ".c")).split("\n"))
+                            for f in a.file]
+        before = compiled()
+        for f, s in originals.items(): write(f, without_comments(s))
+        same, log = lake_build(impl, cli_target)
+        same = same and compiled() == before
+        for f, s in originals.items(): write(f, s)
+        if not same or not lake_build(impl, cli_target)[0]:
+            print("selftest: FAILED: without what look like comments, the shell compiles to another program (or not at all). "
+                  f"Avoid comment marks inside strings, and #guard_msgs, in {', '.join(a.file)}"); return
         oracle = os.path.join(tmp, "oracle")
         shutil.copy2(oracle_bin, oracle)
         sut = f"{shlex.quote(cli)} {{dir}} serve"

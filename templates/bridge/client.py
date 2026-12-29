@@ -7,7 +7,7 @@ It keeps one bridge program running and starts a fresh one after a crash or a ti
 guess: without an answer to this very request it raises. `timeout` covers the whole call, including the
 wait for other threads' calls.
 """
-import itertools, json, os, subprocess, threading, time, weakref
+import itertools, json, os, signal, subprocess, threading, time, weakref
 
 
 class Refused(Exception):
@@ -65,12 +65,13 @@ class Bridge:
         if self._process is None or self._process.poll() is not None:
             self._stop()
             # no buffers: a forked child must not send a copy of what the parent was writing
-            self._process = subprocess.Popen([self.program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+            self._process = subprocess.Popen([self.program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+                                             start_new_session=True)  # so that _kill reaches what a wrapper script started
         return self._process
 
     def _exchange(self, p, line, end):
         late = threading.Event()
-        timer = threading.Timer(max(0, end - time.monotonic()), lambda: (late.set(), p.kill()))
+        timer = threading.Timer(max(0, end - time.monotonic()), lambda: (late.set(), _kill(p)))
         timer.daemon = True
         timer.start()
         try:
@@ -89,10 +90,16 @@ class Bridge:
     def _stop(self):
         p, self._process = self._process, None
         if p is None: return
-        p.kill(); p.wait()
+        _kill(p); p.wait()
         p.stdin.close(); p.stdout.close()
 
 
+def _kill(p):
+    if p.poll() is not None: return
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except (AttributeError, OSError): p.kill()
+
+
 def _no_floats(x):
-    if isinstance(x, float): raise TypeError(f"{x!r} is not a whole number: send cents, not dollars")
+    if isinstance(x, float): raise TypeError(f"{x!r} is not a whole number: rounding would change the question")
     for y in x.values() if isinstance(x, dict) else x if isinstance(x, (list, tuple)) else (): _no_floats(y)

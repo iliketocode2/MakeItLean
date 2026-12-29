@@ -45,6 +45,23 @@ The shell is trusted, not proven. Keep it thin, and check it against the model:
 - **Literal examples.** The shell's requirements include literal request/response examples, generated from data (exact bodies and lengths), and a replay test checks every one byte for byte. This catches a mapping bug mirrored in both the shell and the adapter, which difftest cannot see.
 - **Worked example:** `examples/ledger/http/` (TypeScript, Node standard library only): `server.ts`, `adapter.ts`, and `tests/` with the replay, planted-bug, edge-case and HTTP kill tests; `examples/ledger/TRUST.md` for the four statuses. Copy its structure for a new shell.
 
+## Making it fast (Stage 7)
+The purpose of the framework: the most efficient program that is still right. Read [docs/OPTIMIZE.md](../docs/OPTIMIZE.md)
+first; `examples/feed/` is the worked example.
+- **The goal is signed.** `goal.json` and its workload are written with the user in Stage 1 and are in `lock_files`. Never
+  change them to make a number better. If the workload is wrong, say so and ask.
+- **Design first.** Find the work that the plain rule does and the answer does not need. Write the plan in `impl/`, prove
+  it equal to the rule, and only then write it in C or C++ in `native/`. If the plan needs a fact about the data, the
+  plan checks that fact and otherwise uses the plain rule.
+- **Every C or C++ function that computes an answer is a part** in `native/native.json`, with the definition it must match.
+  Keep what is left (sockets, files) thin. Add `cases` for inputs that random numbers do not reach, and read the list of
+  planted bugs that were not noticed: each must be one that changes no answer.
+- **Read `IMPROVEMENTS.md` before each idea, change one thing at a time, and run `mil improve`.** Never edit that file.
+  Do not run the same version again hoping for a better verdict. A dead end is a result; log it and go on.
+- **Found an error in the best version?** Repair it and run `mil improve --correct mil.json "<what was wrong>"`.
+- **`TRUST.md`:** the design is Proven, a C or C++ part is Tested (`mil native`), speed is Measured. Never call the C or C++
+  code proven.
+
 ## Changing a frozen app's requirements
 A new feature for a frozen app (a server mode, a new shell) starts at **Stage 0 again**: bump `REQUIREMENTS.md` to the next version (vN+1, DRAFT), mark what changes (new requirement IDs; a reversed non-goal struck out, not deleted), and get the user's approval. If the change needs **no spec change** (new shells, new tests), the spec stays frozen and `spec.lock` is untouched. If it **does** need a spec change, that is a new spec version: Stage 1–2 again, a new sign-off, and a new lock (keep the old one as `spec.lock.vN`). Never edit a frozen file in place.
 

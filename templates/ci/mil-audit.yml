@@ -1,9 +1,10 @@
-# Audits AppName on every push and pull request, then builds and tests its bridge from the same commit.
+# Audits AppName, its bridge included, on every push and pull request, and keeps the audited programs.
 #
 # To switch it on:
 #   1. Copy this file to .github/workflows/ at the top of your repository, as mil-audit-AppName.yml.
 #   2. In the repository's settings, under Secrets and variables > Actions > Variables, add
-#      MIL_LOCK_AppName with the lock id `mil freeze` printed.
+#      MIL_LOCK_AppName with the lock id `mil freeze` printed. Whoever may push to the repository may change a
+#      variable, so compare the id in the log with the one you kept.
 #   3. Protect it: whoever can change this file can switch the check off. Require this check and a
 #      review by a person before merging, with CODEOWNERS on .github/, this app's spec and bridge/.
 #
@@ -57,17 +58,13 @@ jobs:
           if [ -z "$LOCK" ]; then echo "Set the repository variable MIL_LOCK_AppName to the signed-off lock id (GitHub gives no variables to pull requests from forks)"; exit 1; fi
           mil audit --lock "$LOCK" "$APP/mil.json"
 
-      - name: Bridge
+      - name: Pack the audited programs
         run: |
-          if [ ! -d "$APP/bridge" ]; then echo "no bridge/ in this app"; exit 0; fi
-          cd "$APP/bridge"
-          lake build
-          python3 test.py
-          cd .lake/build/bin
-          sha256sum *-bridge
-          tar -czf "$RUNNER_TEMP/AppName-bridge.tgz" *-bridge
+          cd "$APP/.lake/audited" 2>/dev/null || { echo "no programs in this app"; exit 0; }
+          cat SHA256SUMS
+          tar -czf "$RUNNER_TEMP/AppName-bridge.tgz" --exclude=SHA256SUMS *
 
-      # the program to deploy: exactly the one tested above. In an archive, because a plain download loses
+      # the program to deploy: exactly the one the audit built and tested. In an archive, because a plain download loses
       # the permission to run it. Deploy only from a run on your protected branch.
       - uses: actions/upload-artifact@v4
         with:

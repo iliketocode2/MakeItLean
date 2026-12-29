@@ -1,0 +1,117 @@
+# Building the fastest program that is still right
+
+The idea comes from a server challenge ([RESEARCH.md](RESEARCH.md), section 3b). One entrant described the server in
+Lean first, proved that a cheap way of reading the data gives the same answers as the slow one, and only then generated
+the C. The proof is what made the shortcut safe to take. This guide does the same with `mil`, and
+[`examples/feed`](../examples/feed) is the result: a small web server whose requests went from about 60 to 3.3
+microseconds of processor time (first version against last, measured in turn on one laptop; clients send 16 requests at a
+time).
+
+| Step | What you get | How sure is it? |
+|---|---|---|
+| 1. State the rule plainly | a definition in Lean that is easy to check by reading | you approve it |
+| 2. State the goal | what "best" means, on which workload, within which limits | you approve it |
+| 3. Design in Lean | a fast plan with a proof that it equals the plain rule | proven |
+| 4. Write the fast parts | C or C++ that follows the plan | tested against Lean |
+| 5. Improve | each idea is tested, measured, then kept or dropped | measured |
+
+Lean cannot prove how long something takes on a real processor. It proves that a shortcut changes no answer; a stopwatch
+does the rest.
+
+## 1. The rule
+Write it in the simplest way, however slow. The feed in `Feed/Spec/Model.lean` goes through all posts, selects, sorts and
+takes 20. Every faster version is compared with this one, so clarity is worth more here than anything else.
+
+## 2. The goal
+`goal.json` belongs to the spec. List it and the workload in `lock_files` in `mil.json`, so that they are part of what you
+sign: whoever can change the goal can win without a better program.
+
+```json
+{
+  "goal": "Answer feed requests with as little processor time as possible",
+  "measure": {"name": "cpu_us_per_request", "better": "lower"},
+  "limits": [{"name": "peak_memory_mb", "max": 64}, {"name": "start_ms", "max": 500}],
+  "workload": "goal/workload.py",
+  "answers": {"matches": "Feed.Spec.answers", "module": "Feed.Spec.Model",
+              "args": ["u32[]", "u32[]", "u32[]", "u32[]", "u32[]", "u32[]"], "returns": "u32[]"},
+  "rounds": 10,
+  "min_gain_percent": 3
+}
+```
+
+The workload is a script with two commands. `inputs <seed>` prints the questions of one round. `mil` asks the Lean
+definition for the right answers and passes them to `run <program> <inputs> <answers>`, which runs the program, compares
+every answer, and prints `{"wrong": 0, "measures": {…}}`. A program with a wrong answer gets no score.
+
+Think about these before you sign:
+- **Is the workload like real use?** The program will become good at exactly this.
+- **Could a program win without being better?** By keeping old answers, by doing its work before the clock starts, or in
+  another process. Close such ways in the workload, or name a limit for them. The example's first workload repeated 64
+  requests, and a server that kept old responses looked ten times as good. Now no timed request comes twice, the time of
+  every process the server starts is counted, and a limit covers the start.
+- **Which costs must not grow?** Memory, start time, the slowest request. Each can be a limit.
+
+## 3. The design
+Look for work that the rule does and the answer does not need. A proof tells you whether you are right. In the example:
+only the newest 20 posts of each followed author can appear in a feed, so the rest need not be read. `FeedImpl.feed` is
+that plan, and `mil judge` checks the proof that it equals the rule.
+
+**When a shortcut depends on the data,** make the check part of the design. This one is right only if posts were stored
+in the order of their times. The obligation has no such condition, so the design has to look, and use the plain rule when
+the order is wrong. A design that forgets this has no proof.
+
+## 4. The fast parts
+Put the C or C++ in `native/`. In `native/native.json`, name for each function the definition of the frozen spec that it
+must match:
+
+```json
+{"parts": [{"name": "feed_once", "matches": "Feed.Spec.feed", "module": "Feed.Spec.Model",
+            "sources": ["feed.cc", "feed.hh"], "args": ["u32[]", "u32[]", "u32[]", "u32"], "returns": "u32[]",
+            "capacity": [0, 20], "cases": "cases.py"}]}
+```
+
+`mil native mil.json` then
+1. runs the function on thousands of random inputs and compares each result with Lean's;
+2. does it again with checks for memory errors and undefined behavior, and with other values in memory that nothing was
+   written to. A function that reads such memory gives a wrong answer then, if one of the inputs makes it matter;
+3. plants bugs in the code, one at a time, and counts how many of them the comparison notices.
+
+Look at the bugs that were not noticed. Often they change only the speed. If one changes answers, add inputs that reach
+it to `cases.py`. A function can be so small that fewer than five bugs fit in it; `mil` then says so, and you should read
+it yourself. The fields are explained at the top of `tools/native.py`. Rust and other languages are not supported yet.
+
+**This is a test, not a proof.** An error on an input that nobody tried stays hidden. The verdict says so:
+`tested, not proven: feed_once is Feed.Spec.feed`.
+
+`native/program.json` says how the whole program is built: its name, sources, flags and libraries.
+
+## 5. Improve
+```bash
+mil improve mil.json "The plain server"            # the first time: this is the version to beat
+# change something in native/, then
+mil improve mil.json "Send all responses together"
+```
+This checks the proofs, runs `mil native`, and measures old and new in turn on the same new inputs, many times. The verdict
+goes into `IMPROVEMENTS.md`:
+
+| Verdict | Meaning |
+|---|---|
+| kept | right, within the limits, and better in two separate series of measurements |
+| promising | perhaps better, but too little or too uncertain to keep |
+| dead end | no difference that could be measured, or worse |
+| rejected | wrong answers, or over a limit |
+| correction | a repair: right, and the version to beat from now on, whatever its speed |
+
+Read that file before you try something, so that no idea is tried twice. `mil improve --restore mil.json` puts the best
+version back; the other one stays in `.mil/tried/`. `mil bench mil.json` compares without keeping or logging anything.
+
+If you find an error in the best version, repair it and run `mil improve --correct mil.json "<what was wrong>"`: a repair
+need not be faster. If the goal or the spec changed and the best version no longer meets it, the next version that does
+becomes the new start. A change that does not compile is not logged, because that says nothing about the idea.
+
+**About the numbers.** `100 to 60: -40.0%` means that the measure fell by 40%. They hold for one machine and one workload. Close other programs while you measure. `mil` gives a
+range that contains the true change in 99 of 100 cases, if the rounds behave like independent samples. When that range
+includes zero, it says that there is no clear difference.
+
+`mil audit` builds the program from the audited files, checks its answers and limits again, and leaves it in
+`.lake/audited/`. That is the one to ship.

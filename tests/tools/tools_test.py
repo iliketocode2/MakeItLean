@@ -23,6 +23,15 @@ for quote in ("'\"'", "'\\\"'", "'\\''", "'a'", "'\\x22'"):
     check(f"a comment after {quote}", "not code" not in code(src))
 check("x' is a name", "&& y" in code("def f x' := x' && y -- z") and "z" not in code("def f x' := x' && y -- z"))
 check("a comment inside a string is code", "--" in code('def s := "a -- b"'))
+check("code in a string's braces, and strings in that", "&& y" in code('def s := s!"{f "--" {a := 1}} -- {x}" && y -- z'))
+check("no comment after it is code", "z" not in code('def s := s!"{f "--" {a := 1}} -- {x}" && y -- z'))
+check("a raw string", "&& y" in code('def s := r#"a " -- b"# && y'))
+check("code after `open … in` is code", "&& y" in code("open Nat in def f := x && y"))
+
+check("the space after an `open … in`", "f x" in code("open Nat in f x"))
+src = 'def a := "/-" ++ s!"{b "-/"}" /- c /- d -/ -/ && e -- f\n'
+blank = selftest.without_comments(src)
+check("only comments are blanked", blank == 'def a := "/-" ++ s!"{b "-/"}"' + " " * 18 + "&& e     \n")
 
 with tempfile.TemporaryDirectory() as d:
     f = os.path.join(d, "Shell.lean")

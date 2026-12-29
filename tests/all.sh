@@ -61,6 +61,15 @@ kv_id=$(sha256sum "$ROOT/examples/kvstore/spec.lock" | cut -d' ' -f1)
 echo "LeanKV spec lock id: the signed-off id"
 check '^== |PASSED|ACCEPTED' "$ROOT/examples/kvstore/tools/audit.sh"
 
+step "4b. Parts in C and C++: LeanKV's checksum matches the spec, and wrong parts are refused"
+check 'agrees|noticed|tested' "$MIL" native "$ROOT/examples/kvstore/native/native.json"
+check 'refused|accepted|native' python3 -I "$ROOT/tests/native/test.py"
+
+step "4c. The fast web server (examples/feed): audit with its goal, and the tool that measures"
+check 'proven|measured|AUDIT' "$MIL" audit --allow-unfrozen "$ROOT/examples/feed/mil.json"
+check 'as expected|bench' python3 -I "$ROOT/tests/native/bench_test.py"
+check 'as expected|server' python3 -I "$ROOT/tests/native/server_test.py" "$ROOT/examples/feed/.lake/audited/feedd"
+
 step "5. Ledger (frozen ledger-v1): mil audit --lock (the signed-off id)"
 check 'spec.lock|gate:|ACCEPTED|audit:|AUDIT' "$MIL" audit --lock "$LEDGER_LOCK_ID" "$ROOT/examples/ledger/mil.json"
 
@@ -110,10 +119,11 @@ PY
   grep -q 'REJECTED' /tmp/mil-neg.$$ && grep -q 'sorryAx' /tmp/mil-neg.$$ \
     || { echo "FAILED: planted sorry not rejected by the comparator"; tail -20 /tmp/mil-neg.$$; exit 1; }
   rm -f /tmp/mil-neg.$$; echo "planted sorry: REJECTED (sorryAx)"
+  rm -rf "$ROOT/examples/kvstore/impl/.lake/build/ir"  # shared by both, so both want to build it
   "$MIL" judge "$ROOT/examples/counter/mil.json" >/tmp/mil-par1.$$ 2>&1 & p1=$!
   "$MIL" judge "$ROOT/examples/ledger/mil.json" >/tmp/mil-par2.$$ 2>&1 & p2=$!
   wait $p1 && wait $p2 && grep -q ACCEPTED /tmp/mil-par1.$$ && grep -q ACCEPTED /tmp/mil-par2.$$ \
-    || { echo "FAILED: parallel judge"; tail -20 /tmp/mil-par1.$$ /tmp/mil-par2.$$; exit 1; }
+    || { echo "FAILED: parallel judge"; for f in /tmp/mil-par[12].$$; do echo "== $f"; tail -n 20 "$f"; done; exit 1; }
   rm -f /tmp/mil-par1.$$ /tmp/mil-par2.$$; echo "parallel judge (Counter, Ledger): both ACCEPTED"
   for f in lakefile.lean lake-manifest.json judge; do
     [ ! -e "$ROOT/$f" ] || { echo "FAILED: $f appeared at the repository root"; exit 1; }
@@ -174,6 +184,9 @@ print("mil upgrade: derived sections equal Counter's")
 PY2
   check 'CHECK PASSED' "$MIL" check "$UPG/mil.json"
   legacy
+  # the review page copied from Counter shows another mil.json: it is refused until a new one is made
+  if "$MIL" freeze "$UPG/mil.json" ci-legacy >/dev/null 2>&1; then echo "FAILED: froze a spec that SPEC_REVIEW.md does not show"; exit 1; fi
+  check 'wrote SPEC_REVIEW' "$MIL" review "$UPG/mil.json"
   check 'Frozen' "$MIL" freeze "$UPG/mil.json" ci-legacy
   check 'Applied' "$MIL" upgrade --apply "$UPG/mil.json"
   [ -f "$UPG/spec.lock.v1" ] && [ ! -e "$UPG/spec.lock" ] || { echo "FAILED: mil upgrade did not keep the old lock as spec.lock.v1"; exit 1; }

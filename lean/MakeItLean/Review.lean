@@ -21,8 +21,16 @@ def trimS (s : String) : String :=
 def sourceOf (lines : Array String) (r : DeclarationRange) : String := Id.run do
   let ls := (lines.extract (r.pos.line - 1) r.endPos.line).toList
   let isDoc := ls.head?.any fun l => (trimS l).startsWith "/--"
-  let ls := if isDoc then (ls.dropWhile fun l => (l.splitOn "-/").length == 1).drop 1 else ls
+  let ls := if !isDoc then ls else match ls.dropWhile fun l => (l.splitOn "-/").length == 1 with
+    | [] => []
+    | l :: r => -- the declaration may start on the line where the comment ends
+      let after := trimS ("-/".intercalate ((l.splitOn "-/").drop 1))
+      if after.isEmpty then r else after :: r
   return "\n".intercalate ls
+
+/-- A doc comment as plain text of the page: it cannot open an HTML comment or a code block that hides what follows. -/
+def pageText (s : String) : String :=
+  ((s.replace "&" "&amp;").replace "<" "&lt;").replace "```" "'''" |>.replace "~~~" "'''"
 
 /-- The review's status line for a declaration. -/
 def statusOf (holes : Array Name) (n : Name) (ci : ConstantInfo) : CommandElabM String := do
@@ -63,7 +71,7 @@ elab "#spec_review " pfx:ident path:str : command => do
     let st ← statusOf holes n ci
     if st == "Proven" then nProven := nProven + 1
     if st.startsWith "**Obligation" then nObl := nObl + 1
-    out := out ++ s!"\n### `{n}`\n\n{doc}\n\n" ++ (if st.isEmpty then "" else s!"*Status:* {st}\n\n") ++
+    out := out ++ s!"\n### `{n}`\n\n{pageText doc}\n\n" ++ (if st.isEmpty then "" else s!"*Status:* {st}\n\n") ++
       s!"```lean\n{sig}\n```\n"
   out := out ++ s!"\n---\nTheorems proven: {nProven}. Obligations for the implementation: {nObl}. Holes: {holes.size}.\n"
   IO.FS.writeFile path.getString out
