@@ -30,6 +30,13 @@ run_cmd do
     unless [``propext, ``Classical.choice, ``Quot.sound].contains a do throwError "MATCHES rests on {a}: an open hole cannot be matched"
   liftIO <| IO.println s!"defined in: {env.header.moduleNames[i.toNat]!}"
   if let some j := env.getModuleIdxFor? ``CONDITION then liftIO <| IO.println s!"condition in: {env.header.moduleNames[j.toNat]!}"
+  -- a step is a part of the design: not all of it, under any of its names, and not the rule
+  let mut all := ``USEDBY
+  if let some (.defnInfo d) := env.find? all then
+    let mut v := d.value
+    while v.isLambda || v.isMData do v := if v.isLambda then v.bindingBody! else v.mdataExpr!
+    all := v.getAppFn.constName?.getD all
+  if STEP && [``USEDBY, all, ``RULE].contains ``MATCHES then throwError "MATCHES is the whole design or the rule, so it is no step of the design"
   unless Mil.uses env ``USEDBY ``MATCHES do throwError "USEDBY does not use MATCHES, so it is no step of the design"
   for m in env.header.moduleNames do
     unless [`Init, `Std, `Lean].contains m.getRoot do liftIO <| IO.println s!"built from: {m}"

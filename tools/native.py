@@ -19,7 +19,7 @@ A part can also be one step of the design: `matches` is then a function of the i
 `"step_of": "crc32c"` names the part, with a `design`, that must use the same C code: put that in a header which both
 have in their `sources`.
 
-The types are u8 u16 u32 u64 i64 bool, and arrays of them. A pair of Lean is two arguments, and as a result an array of two. An array is passed as `const T *, size_t`. An array
+The types are u8 u16 u32 u64 i64 bool, and arrays of them. A pair of Lean is two arguments, and as a result an array of two; (a, b, c) is three. An array is passed as `const T *, size_t`. An array
 result is written to `T *out, size_t capacity`, and the function returns how many elements it wrote.
 `native/mil_native.h`, which this script writes, holds the prototypes.
 
@@ -35,8 +35,8 @@ For each part:
    definition is too slow for, up to arrays of 1,000,000 elements, and run the part on those too;
 3. plant bugs (one operator, number or letter of a text changed) and count how many step 2 notices. Without that, passing would say
    little. A changed program that compiles to the same machine code is no bug and is not counted;
-4. for a step: put such bugs into it until the part it belongs to gives a wrong answer too. If none does that, the part does
-   not use the step, and is refused.
+4. for a step: put the bugs that its test noticed into the part it belongs to. On every line of the code that both share, one
+   of them must make that part wrong too. Else the part does not use the step, or not all of it, and is refused.
 
 The harness and the oracle are written here, not by the app. What is shown is agreement on the inputs tried:
 the part is tested, not proven, and the last line says how long the longest array was. Nothing here calls a part from two
@@ -106,6 +106,8 @@ def load(path):
     for p in j["parts"]:
         if "step_of" not in p: continue
         need(p["step_of"] in whole and "design" not in p, f"{p['name']}: step_of: expected the name of another part, one with a `design`")
+        need(set(p["sources"]) & set(whole[p["step_of"]]["sources"]), f"{p['name']}: it shares no file with {p['step_of']}. Put the step in a header that both have in their `sources`")
+        p["rule"] = whole[p["step_of"]]["matches"]
         need("when" not in p, f"{p['name']}: a step has no `when`: nobody signed the condition, and it could leave out exactly the inputs that are answered wrongly")
         p["design"] = whole[p["step_of"]]["design"]; whole[p["step_of"]].setdefault("steps", []).append(p["name"])
     return here, sorted(j["parts"], key=lambda p: "step_of" in p)  # (a step is tested after the part that uses it)
@@ -370,7 +372,7 @@ def oracle(p, app, tmp, box=None):
     d = tempfile.mkdtemp(dir=tmp)
     def script(name):
         s = open(os.path.join(HERE, name), encoding="utf-8").read().replace("import MODULE", "\n".join("import " + m for m in [p["module"], *p.get("imports", [])])).replace("MATCHES", p["matches"])
-        f = os.path.join(d, name); open(f, "w", encoding="utf-8").write(s.replace("WHEN", f"some (Mil.Run.run {p['when']})" if "when" in p else "none").replace("CONDITION", p.get("when", p["matches"])).replace("USEDBY", p["design"] if "step_of" in p else p["matches"])); return f
+        f = os.path.join(d, name); open(f, "w", encoding="utf-8").write(s.replace("WHEN", f"some (Mil.Run.run {p['when']})" if "when" in p else "none").replace("CONDITION", p.get("when", p["matches"])).replace("USEDBY", p["design"] if "step_of" in p else p["matches"]).replace("RULE", p.get("rule", p["matches"])).replace("STEP", "true" if "step_of" in p else "false")); return f
     def ran(cmd, seconds, **more):
         if box: b = json.loads(box); cmd = ["bwrap", *b[:-3], "--bind", d, d, *b[-3:], *cmd]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=seconds, **more)
@@ -421,6 +423,7 @@ TOKEN = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*
                    r'|(?P<op>->|<<=|>>=|<<|>>|<=|>=|==|!=|&&|\|\||\+\+|--|[-+*/%&|^]=|[-+*/%<>&|^])', re.S | re.M)
 SWAP = {"<": "<=", "<=": "<", ">": ">=", ">=": ">", "==": "!=", "!=": "==", "+": "-", "-": "+", "*": "+", "/": "*", "%": "/", "&": "|", "|": "&", "^": "|",
         "<<": ">>", ">>": "<<", "&&": "||", "||": "&&", "+=": "-=", "-=": "+=", "*=": "+=", "&=": "|=", "|=": "&=", "^=": "|=", "<<=": ">>=", ">>=": "<<="}
+REVERSE = {"<": ">=", "<=": ">", ">": "<=", ">=": "<"}  # (the swaps above change these only where both sides are equal)
 
 
 def mutants(texts):
@@ -430,11 +433,12 @@ def mutants(texts):
             t = m.group()
             if m["num"]: new = f"({int(t[:len(t) - len(m['suffix'])], 0) + 1}{m['suffix']})" if not re.fullmatch(r"0\d+[uUlL]*", t) else None
             elif m["op"]: new = SWAP.get(t)
-            elif m["word"]: new = {"true": "false", "false": "true", "break": "", "continue": ""}.get(t)
+            elif m["word"]: new = {"true": "false", "false": "true", "break": "", "continue": "", "min": "max", "max": "min"}.get(t)
             elif t[0] in "\"'" and len(t) > 2 and t[1] != "\\" and ord(t[1]) < 128: new = t[0] + ("x" if t[1] != "x" else "y") + t[2:]  # text
             else: new = None
-            if new is not None:
-                line = s.count("\n", 0, m.start()) + 1
+            line = s.count("\n", 0, m.start()) + 1
+            for new in (new, REVERSE.get(t) if m["op"] else None):
+                if new is None: continue
                 out.append((f, line, f"`{t}` to `{new or 'nothing'}`", s[:m.start()] + new + s[m.end():]))
     return out
 
@@ -516,30 +520,32 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
     need(caught / total >= p["min_score"], f"{n}: {caught / total:.2f} of the planted bugs noticed, below {p['min_score']}. Give `cases` that reach the code above, or simplify it" + (". A step belongs in a header of its own, without other code" if step or p.get("steps") else ""))
     tested[n] = {"part": p, "texts": texts, "lines": lines, "want": want, "limit": limit}
     if step:
-        use = used(tested[p["step_of"]], bugs, tmp)
-        need(use, f"{n}: {p['step_of']} does not use it: with any of {caught} bugs in the step, its answers stay right. Put the step in a header that both have in their `sources`, and call it from {p['step_of']}")
-        print(f"{n}: {p['step_of']} uses it: {use[0]}:{use[1]}: {use[2]} makes the answers of both wrong")
-        return f"tested, not proven: {n} is {p['matches']}, a step of the design in {p['design']} (module {where}): {len(lines)} inputs{size}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), and {p['step_of']} uses it, seed {seed}"
+        use, whole_part = used(tested[p["step_of"]], bugs, tmp), p["step_of"]
+        need(use, f"{n}: none of the {caught} bugs that were noticed is in a file that {whole_part} has too. Put the step in a header that both have in their `sources`, and call it from {whole_part}")
+        not_used = [f"{f}:{l}" for (f, l), v in use.items() if not v]
+        need(not not_used, f"{n}: {whole_part} does not use it, or not all of it: bugs in {', '.join(not_used)} make the step wrong, but not {whole_part}. Call the step from {whole_part}; if it does, give {whole_part} `cases` that reach those lines")
+        where_used = "; ".join(f"{f}, line{'s' if len(ls) > 1 else ''} {', '.join(map(str, ls))}" for f in dict.fromkeys(f for f, _ in use) for ls in [[l for g, l in use if g == f]])
+        print(f"{n}: {whole_part} uses it: bugs in {where_used} make both wrong")
+        return f"tested, not proven: {n} is {p['matches']}, a step of the design in {p['design']} (module {where}): {len(lines)} inputs{size}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), and {whole_part} uses it ({where_used}), seed {seed}"
     if "design" not in p and holes(app): only += ", not tied to a design"
     elif "design" in p and not p.get("steps"): only += ", no step of the design matched"
     return f"tested, not proven: {n} is {p['matches']} (module {where}{'' if frozen else ', not frozen'}): {len(lines)} inputs{size}{only}{longer}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), seed {seed}"
 
 
 def used(whole, bugs, tmp):
-    """The first of `bugs`, planted in a step, that makes the whole part wrong too, or None."""
-    p = whole["part"]
+    """Does the whole part use the code of a step? `bugs` are those that the step's test noticed. For each line of the files
+    that both share, does one of them make the whole part wrong too? {(file, line): it does}"""
+    p = whole["part"]; lines = {}
+    for m in bugs:
+        if m[0] in whole["texts"]: lines.setdefault(m[:2], []).append(m)
     def wrong(m):
-        if m[0] not in whole["texts"]: return False
         work = tempfile.mkdtemp(dir=tmp)
         try:
             run, _, _ = build(p, {**whole["texts"], m[0]: m[3]}, work, False)
             return run is not None and disagreement(run, whole["lines"], whole["want"], whole["limit"]) is not None
         finally: shutil.rmtree(work, ignore_errors=True)
     with concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as ex:
-        for i in range(0, len(bugs), 4):
-            for m, v in zip(bugs[i:i + 4], ex.map(wrong, bugs[i:i + 4])):
-                if v: return m
-    return None
+        return dict(sorted(zip(lines, ex.map(lambda ms: any(map(wrong, ms)), lines.values()))))
 
 
 def main():

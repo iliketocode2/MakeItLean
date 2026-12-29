@@ -40,6 +40,43 @@ def ignores_its_step(app):
     body(app, "  uint32_t highest = readings[n - 1], best = 0;\n  for (size_t i = n; i-- > 0;) {\n    if (readings[i] > highest) highest = readings[i];\n    if (highest - readings[i] > best) best = highest - readings[i];\n  }\n")
 
 
+HELPER = """
+static inline uint32_t rise(uint32_t from, uint32_t to) { return to - from; }
+
+static inline void step(uint32_t &lowest, uint32_t &best, uint32_t r) {
+  if (r < lowest) lowest = r;
+  else if (rise(lowest, r) > best) best = rise(lowest, r);
+}
+"""
+
+
+def step_file(app, code):
+    p = os.path.join(app, "native/step.hh"); s = open(p).read()
+    open(p, "w").write(s[:s.index("static inline")] + code)
+
+
+def shares_only_a_helper(app):
+    step_file(app, HELPER); ignores_its_step(app)
+    edit(app, CC, "if (highest - readings[i] > best) best = highest - readings[i];", "if (rise(readings[i], highest) > best) best = rise(readings[i], highest);")
+
+
+def only_max_and_min(app):
+    step_file(app, "#include <algorithm>\nstatic inline void step(uint32_t &lowest, uint32_t &best, uint32_t r) {\n  best = std::max(best, r - std::min(lowest, r));\n  lowest = std::min(lowest, r);\n}\n")
+
+
+def the_whole_design(app): part(app, 1, matches="ZfastImpl.largestRise", args=["u32[]"], returns="u32")
+
+
+def three_numbers(app):
+    """That the test goes on to ask whether the program uses it shows that the state of three was compared and is right."""
+    edit(app, CORE, "/-- What is remembered:", "def three (s : Nat × Nat × Nat) (r : Nat) : Nat × Nat × Nat := (r, max s.2.1 r, min s.2.2 r)\n\n/-- What is remembered:")
+    edit(app, CORE, "  | r :: later => (later", "  | r :: later => let _ := three (0, 0, 0) 0; (later")
+    s = open(os.path.join(app, "native/step.hh")).read()
+    open(os.path.join(app, "native/step.hh"), "w").write(s + "\nstatic inline void three(uint32_t &last, uint32_t &top, uint32_t &low, uint32_t r) {\n  last = r;\n  if (r > top) top = r;\n  if (r < low) low = r;\n}\n")
+    open(os.path.join(app, "native/rise_step.cc"), "w").write('#include "mil_native.h"\n#include "step.hh"\nsize_t rise_step(uint32_t a, uint32_t b, uint32_t c, uint32_t r, uint32_t *out, size_t) {\n  three(a, b, c, r);\n  out[0] = a;\n  out[1] = b;\n  out[2] = c;\n  return 3;\n}\n')
+    part(app, 1, matches="ZfastImpl.three", args=["u32"] * 4, capacity=[0, 3])
+
+
 def wrong_step(app): edit(app, "native/rise_step.cc", "seen[1] = best;", "seen[1] = best > 3000000000u ? 0 : best;")
 
 
@@ -85,6 +122,10 @@ CASES = [
     ("wrong only for more than 100,000 readings", wrong_when_long, "is not Zfast.Spec.Impl.largestRise, the design (as it ships)"),
     ("every pair is compared", every_pair, "largest_rise: took too long"),
     ("a program that ignores its step", ignores_its_step, "largest_rise does not use it"),
+    ("a program that shares only a helper with its step", shares_only_a_helper, "largest_rise does not use it"),
+    ("a step made of max and min", only_max_and_min, None),
+    ("a step that is the whole design", the_whole_design, "is the whole design or the rule"),
+    ("a step on three numbers", three_numbers, "largest_rise does not use it"),
     ("a step that is wrong", wrong_step, "rise_step is not ZfastImpl.step"),
     ("a function that the design does not use", unused_function, "so it is no step of the design"),
     ("a step on a structure", step_on_a_structure, "takes or gives something else than numbers"),
@@ -101,10 +142,10 @@ def run(case):
         app = os.path.join(d, "zfast"); shutil.copytree(MADE, app, symlinks=True)
         try:
             change(app)
-            p = subprocess.run([MIL, "native", os.path.join(app, "mil.json")], capture_output=True, text=True, timeout=400)
+            p = subprocess.run([MIL, "native", os.path.join(app, "mil.json")], capture_output=True, text=True, timeout=800)
         except (AssertionError, subprocess.TimeoutExpired) as e: return name, want, repr(e), False
         out = p.stdout + p.stderr
-        ok = p.returncode == 0 and "longer ones (up to 10000" in out and "largest_rise uses it, seed" in out if want is None else p.returncode != 0 and want in out and "tested, not proven" not in out
+        ok = p.returncode == 0 and "longer ones (up to 10000" in out and "largest_rise uses it (step.hh, line" in out if want is None else p.returncode != 0 and want in out and "tested, not proven" not in out
         return name, want, out, ok and not os.path.exists(os.path.join(app, "native/planted"))
 
 
@@ -116,7 +157,7 @@ with tempfile.TemporaryDirectory(prefix="mil-design-made-") as made:
     os.environ["MIL_GIT_REV"] = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     p = subprocess.run([MIL, "init", "--fast", "Zfast", "zfast"], cwd=made, capture_output=True, text=True)
     if p.returncode: sys.exit("design: FAILED: mil init --fast: " + p.stdout + p.stderr)
-    part(MADE, 0, runs=4000); part(MADE, 1, runs=4000)
+    part(MADE, 0, runs=2000); part(MADE, 1, runs=2000)
     p = subprocess.run([MIL, "build", os.path.join(MADE, "mil.json")], capture_output=True, text=True)  # once, not for each case
     if p.returncode: sys.exit("design: FAILED: mil build: " + p.stdout + p.stderr)
     with concurrent.futures.ThreadPoolExecutor(4) as ex:

@@ -91,7 +91,8 @@ sign-off, with one exception (the first point). An honest app may still need a c
   about a workload that repeats its questions.
 - `mil init` refuses names that are words of the Lean language, such as `End`.
 - New: a C++ part can name the proven design (`design`) and its steps (`step_of`) in `native/native.json`. Apps without
-  these fields are tested as before, and the verdict says `not tied to a design`.
+  these fields are tested as before, and if the contract has a hole, the verdict says `not tied to a design`.
+- `mil native` also plants bugs that reverse a comparison, or swap `min` and `max`. Scores can change a little.
 - New: `mil init --fast`, a small working example of a fast program.
 - New: `mil build`. A dependency may use `lakefile.toml`.
 - **The bridge is tested by `mil`'s own test.** `bridge/lakefile.lean` must be the one `mil init` writes. The verdict says

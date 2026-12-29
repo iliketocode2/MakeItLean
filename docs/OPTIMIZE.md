@@ -37,7 +37,7 @@ On the way, `mil judge mil.json` tries only the proof, and `mil native mil.json`
 | `goal.json`, `goal/workload.py` | what "best" means and the use it is measured on. `answers` in `goal.json` names your rule and its types |
 | `MyProg/Spec/Contract.lean` | the hole (your design) and the obligation (it equals the rule) |
 | `MyProg/Spec/Properties.lean`, `MyProg/SpecCritic/` | the worked examples as `#guard` lines, facts that show that the rule says what you mean, wrong designs |
-| `impl/MyProgImpl/`, `impl/fill.json` | the design, its proof, and which name fills which hole |
+| `impl/MyProgImpl/`, `impl/fill.json` | the design, its proof, and which name fills which hole. Import `MyProg.Spec.Model`, not `MyProg.Spec`, which has the open hole in it |
 | `mil.json` | `holes` and `obligations`: the new names |
 | `native/` | the C or C++. `native.json` lists the functions, `program.json` the sources, `cases.py` special inputs. Delete `largest_rise.cc`, `rise_step.cc` and `step.hh` |
 | `TRUST.md` | what each requirement rests on |
@@ -154,21 +154,25 @@ goes wrong on inputs too long for a slow rule. Two more fields in `native.json` 
 
 - **`design`** names the hole of the contract that your design fills. `mil` checks that rule and design agree on the usual
   inputs. Then the design answers longer ones, up to a million elements, and the C++ has a minute for all of them. In the
-  starter the rule needs 24 seconds for 20,000 readings, and the design a third of a second for a million. A design can also be slow in Lean, as the
-  one in `examples/feed` is. `mil` then says up to which length it was used.
+  starter the rule is too slow for 70,000 readings, and the design answers a million in less than a second. A design can
+  also be slow in Lean, as the one in `examples/feed` is. `mil` then says from which length on it was not used.
 - **`step_of`** makes a part one step of that design. `matches` is a function that the design uses. `mil` compares the two
-  like any other part. Then it plants bugs in the C++ step until the whole part gives a wrong answer as well. If none does
-  that, the program does not use the step, and `mil native` fails.
+  like any other part. Then it plants the bugs that this test noticed in the whole part. On every line that both share, one
+  of them must make the whole part wrong as well. Otherwise the whole part does not use the step, or not all of it, and
+  `mil native` fails. The verdict names the lines. The whole design, or the rule itself, is not accepted as a step.
 
 Put the step in a header that both parts have in their `sources`. The function that `mil` calls goes in a file of its own,
 which `program.json` need not list. A step takes and gives numbers, truth values, pairs and lists. A pair is two arguments,
-and as a result an array of two. If your design works on a structure, write the step on numbers and prove that it gives the
+and as a result an array of two; `(a, b, c)` is three. If your design works on a structure, write the step on numbers and prove that it gives the
 same, as `merge_ids` does in `examples/feed`. A step must be right for every input, not only for those that the program
-gives it: a condition that nobody signed could hide a mistake.
+gives it: a condition that nobody signed could hide a mistake. This matters when a step adds, because numbers in Lean have
+no upper end. For `count + 1`, use `uint64_t` in the C++ step, let the function that `mil` calls take `u32`, and return
+`u64[]`: then no input that is tried can run over.
 
 The verdict lists each step as tested, not proven. For a part without these fields it says `not tied to a design` or
-`no step of the design matched`. All this shows that the tested function follows the design. That the finished program calls that
-function is for the workload to notice, and only through its answers.
+`no step of the design matched`. What this shows has limits. The whole part could use the step only for some
+inputs and do something else for the rest. And whether the finished program calls the tested function shows only in the
+answers to the workload.
 
 `native/program.json` says how the whole program is built: its name, sources, flags and libraries.
 
