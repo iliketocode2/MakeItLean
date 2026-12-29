@@ -87,6 +87,12 @@ sign-off, with one exception (the first point). An honest app may still need a c
   and any besides the shell and the oracle.
 - Builds, the proof check, the audit and the self-test run the implementation's code in a sandbox (`bwrap`).
 - New: `mil build`. A dependency may use `lakefile.toml`.
+- **The bridge is tested by `mil`'s own test.** `bridge/lakefile.lean` must be the one `mil init` writes. The verdict says
+  `NOT SIGNED` for `bridge/Check.lean`, `bridge/cases.py` and `REQUIREMENTS.md` if they are not in `lock_files`. The
+  templates now list them. An app that is already frozen still passes; adding them needs a new sign-off.
+- **`TRUST.md`**: a status starts with Proven, Tested, Measured, Checked at build time or Trusted, and every requirement
+  stated in `REQUIREMENTS.md` has a row.
+- **A condition (`when`) in `native.json` must be a definition of the frozen spec.**
 
 ### 0.7.1 (Phase 6 W2)
 One bypass closed, found by the W2 red team (`relock-weakened-obligation`):

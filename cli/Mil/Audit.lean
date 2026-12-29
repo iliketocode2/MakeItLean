@@ -66,7 +66,7 @@ def moduleOfPath (p : String) : String := ((p.take (p.length - 5)).toString).rep
 /-- The frozen spec's modules without implementation holes (and without the aggregator). -/
 def specModules (cfg : Config) : List String :=
   let specFile := (cfg.specModule.replace "." "/") ++ ".lean"
-  (cfg.lockFiles.filter fun f => f.endsWith ".lean" && !cfg.holeFiles.contains f && f != specFile).map moduleOfPath
+  ((specFiles cfg).filter fun f => !cfg.holeFiles.contains f && f != specFile).map moduleOfPath
 
 /-- A substrate app's end-to-end facts as statements, generated from `mil.json`'s locked `audit`
 section: `refines` and `pickOk` (what LeanKV's `app_crash_consistent` needs) and the statement of the
@@ -303,7 +303,36 @@ def trustRows (text : String) : List (String × String × String) := Id.run do
       out := out ++ [(cs.headD "", cs.getD s "", " | ".intercalate (cs.drop e))]
   return out
 
+/-- The numbers of the requirements (`R7`) named in a text. In a range (`R1 to R4`, `R1–R4`), also those between. -/
+def requirementIds (text : String) (ranges : Bool) : List Nat := Id.run do
+  let mut out := []
+  let mut before := ' '  -- the character before the `R`
+  let mut last : Option Nat := none
+  let mut gap := ""  -- what stands between the last number and here
+  let mut cs := text.toList
+  while !cs.isEmpty do
+    let c := cs.head!
+    let digits := cs.tail!.takeWhile Char.isDigit
+    let rest := cs.tail!.drop digits.length
+    if c == 'R' && !before.isAlphanum && !digits.isEmpty && !(rest.head?.any Char.isAlphanum) then
+      let n := (String.ofList digits).toNat!
+      if let some l := last then
+        if ranges && ["to", "-", "–"].contains gap.trimAscii.toString then out := out ++ (List.range n).filter (· > l)
+      out := out ++ [n]; last := some n; gap := ""; before := '0'; cs := rest
+    else gap := gap.push c; before := c; cs := cs.tail!
+  return out.eraseDups
+
+/-- The requirements that `REQUIREMENTS.md` states: a bold number at its start (`**R7. …**`), or the first cell of a
+table row (`| R7 | …`). A number anywhere else only refers to one. -/
+def statedRequirements (text : String) : List Nat :=
+  ((text.splitOn "\n").flatMap fun l =>
+    let bold := ((l.splitOn "**").drop 1).filter fun p => p.startsWith "R"
+    let cell := if l.trimAscii.startsWith "| R" then [((l.trimAscii.toString.drop 2).takeWhile (· != '|')).toString] else []
+    (bold ++ cell).flatMap fun p => (requirementIds ((p.takeWhile fun c => c == 'R' || c.isDigit).toString) false).take 1).eraseDups
+
 /-- Stage 6 rules on `TRUST.md` (apps with an `audit` section):
+- a status starts with one of the words that GUARANTEES.md defines, so that "Formally proven" is no way round the next rule;
+- every requirement that `REQUIREMENTS.md` states has a row;
 - a **Proven** row cites at least one name anchored in what the audit checks: a declaration of
   the frozen spec (other than a hole), an obligation or the proof filling it, a pinned end-to-end
   theorem, or a framework (`LeanKV.`, `MakeItLean.`) name. A hole and the definition filling it
@@ -311,9 +340,10 @@ def trustRows (text : String) : List (String × String × String) := Id.run do
 - a **Tested against the model** row cites `selftest`, and a pure app (no shell) has none;
 The surviving-mutant rule is `survivorsExplained`, run after the self-test. -/
 def trustRules (cfg : Config) (base : FilePath) : IO Unit := do
+  let statuses := ["proven", "tested", "measured", "checked at build time", "trusted"]
   let text ← IO.FS.readFile (base / "TRUST.md")
   let mut declared : List String := []
-  for f in cfg.lockFiles.filter (·.endsWith ".lean") do
+  for f in specFiles cfg do
     declared := declared ++ declaredNames (← IO.FS.readFile (base / f))
   let last (s : String) : String := (s.splitOn ".").getLastD s
   -- a hole is a definition the implementation supplies, not evidence: neither the hole nor the
@@ -337,12 +367,19 @@ def trustRules (cfg : Config) (base : FilePath) : IO Unit := do
   if rows.isEmpty then bad := bad.push "no requirement table (a header with `Status` and `Evidence` columns)"
   for (req, status, ev) in rows do
     let st := (status.replace "*" "").trimAscii.toString.toLower
+    unless statuses.any (st.startsWith ·) do
+      bad := bad.push s!"row {req}: status \"{status}\": it must start with one of {statuses} (docs/GUARANTEES.md)"
     if st.startsWith "proven" && !(spans ev).any anchored then
       bad := bad.push s!"row {req}: Proven, but cites no name anchored in the frozen spec, the obligations, the pinned facts or the framework"
     if (st.splitOn "tested against the model").length > 1 then
       if cfg.pure then bad := bad.push s!"row {req}: Tested against the model, but a pure app has no self-test"
       else if (ev.splitOn "selftest").length == 1 then
         bad := bad.push s!"row {req}: Tested against the model, but the evidence does not cite `selftest`"
+  if ← (base / "REQUIREMENTS.md").pathExists then
+    let covered := rows.flatMap fun (req, _, _) => requirementIds req true
+    let missing := (statedRequirements (← IO.FS.readFile (base / "REQUIREMENTS.md"))).filter (!covered.contains ·)
+    unless missing.isEmpty do
+      bad := bad.push s!"REQUIREMENTS.md states {", ".intercalate (missing.map (s!"R{·}"))}, but no row says what {if missing.length == 1 then "it rests" else "they rest"} on"
   if bad.isEmpty then IO.println s!"Trust rules: OK ({rows.length} rows)"
   else die s!"Trust rules FAILED:\n{"\n".intercalate bad.toList}"
 
@@ -447,7 +484,9 @@ def nativeStep (base : FilePath) (inAudit : Bool) : IO (List String) := do
 
 /-- `tools/bench.py`: the program in `native/program.json`, measured by the goal the user signed. -/
 def benchTool (mode : String) (app : FilePath) (args : Array String := #[]) : IO Unit := do
-  run "python3" (#["-I", ((← milHome) / "tools" / "bench.py").toString, mode, app.toString] ++ args)
+  let child ← IO.Process.spawn { cmd := "python3", args := #["-I", ((← milHome) / "tools" / "bench.py").toString, mode, app.toString] ++ args }
+  let rc ← child.wait
+  unless rc == 0 do IO.Process.exit rc.toUInt8  -- (it has said why: an idea that did not help is no failure of `mil`)
 
 /-- `mil bench` and `mil improve`: is the changed program better? The lock is checked first, because it holds
 the goal; `improve` also runs what `mil check` runs, so that a change is kept only if everything still holds. -/
@@ -485,7 +524,7 @@ def check (cfgPath : FilePath) : IO Unit := do
   let proven ← sharedSteps cfg cfgPath base (paranoid := false) (inCopy := false)
   let proven := proven ++ (← nativeStep base false)
   for l in proven do IO.println l
-  IO.println ("CHECK PASSED (a development check, not a release audit: no lock, no --paranoid comparator, no self-test; run `mil audit`)" ++ (← uncheckedPrograms cfg base))
+  IO.println ("CHECK PASSED (a development check, not a release audit: no lock, no --paranoid comparator, no self-test, and neither the bridge nor the goal is tried; run `mil audit`)" ++ (← uncheckedPrograms cfg base))
 
 /-- Git settings under which this framework's commits come from its own checkout (`mil`'s) instead of the
 network: the same commits, whatever their address, because a commit's name is the hash of its content. -/
@@ -508,12 +547,32 @@ def frameworkFromHere (base : FilePath) : IO (Array (String × Option String)) :
     env := env ++ #[(s!"GIT_CONFIG_KEY_{old + i}", some s!"url.{home}.insteadOf"), (s!"GIT_CONFIG_VALUE_{old + i}", some u)]
   return env
 
+/-- The files of a bridge that say how its answers are judged and belong to the app: the rules and the worked examples. -/
+def bridgeRules : List String := ["bridge/Check.lean", "bridge/cases.py"]
+
 /-- The app's bridge (the program other software talks to), built and tested in the copy. It is outside the proofs:
-its test sends it random requests, and the checker built from the frozen spec judges the answers. Its build
+`mil`'s own test sends it random requests, and the checker built from the frozen spec judges the answers. Of the app
+come only `Main.lean` (the bridge) and `bridgeRules`; the verdict says whether those were signed. Its build
 reads the finished implementation and can write only `bridge/.lake`. -/
-def bridge (cfg : Config) (base : FilePath) : IO Unit := do
+def bridge (cfg : Config) (base : FilePath) : IO (List String) := do
   let base ← IO.FS.realPath base
   let dir := base / "bridge"
+  -- everything that is the same for every app comes from `mil`: a test the app brings could pass anything
+  let own (f : String) : IO String := do
+    let s ← IO.FS.readFile ((← milHome) / "templates" / "bridge" / f)
+    return (s.replace "AppName" (specRoot cfg)).replace "appname" (specRoot cfg).decapitalize
+  let lakefile ← own "lakefile.lean"
+  unless lakefileLines (← IO.FS.readFile (dir / "lakefile.lean")) == lakefileLines lakefile do
+    die s!"bridge: {dir}/lakefile.lean declares something else than the one `mil init` writes for {specRoot cfg}, so `mil`'s test cannot tell what it would be testing. Restore it (templates/bridge/lakefile.lean); other programs belong in a package of their own"
+  for f in ["lakefile.lean", "Serve.lean", "client.py", "test.py"] do
+    let mine ← own f
+    let theirs ← if ← (dir / f).pathExists then IO.FS.readFile (dir / f) else Pure.pure ""
+    unless f == "lakefile.lean" || theirs == mine do IO.println s!"NOTE: bridge/{f} is not the one of this version of mil: the audit uses mil's"
+    IO.FS.writeFile (dir / f) mine
+  IO.FS.writeFile (dir / "lean-toolchain") (← IO.FS.readFile (base / "lean-toolchain"))
+  let foreign := (importsOf (← IO.FS.readFile (dir / "Check.lean"))).filter fun m =>
+    !["Serve", "Lean", "Std", "Init", specRoot cfg].contains (m.takeWhile (· != '.')).toString
+  unless foreign.isEmpty do die s!"bridge: Check.lean imports {foreign}: it must judge the answers by the spec alone"
   checkBuildScript dir "../.lake/packages"
   let impl := base / cfg.implDir
   let want := s!"require {← packageName (impl / "lakefile.lean")} from \"../{cfg.implDir}\""
@@ -531,6 +590,9 @@ def bridge (cfg : Config) (base : FilePath) : IO Unit := do
   let box ← sandboxArgs (← toolchain base) ((← pathPackages base) ++ [base]) [dir / ".lake"] dir
   run "bwrap" (box ++ #["lake", "build"])
   run "bwrap" (box ++ #["python3", "-I", "test.py"])
+  let unsigned := bridgeRules.filter (!cfg.lockFiles.contains ·)
+  return [s!"tested, not proven: the bridge, on random requests, judged by {" and ".intercalate bridgeRules}" ++
+    (if unsigned.isEmpty then " (in the lock)" else s!" -- NOT SIGNED: {", ".intercalate unsigned}. Whoever wrote the bridge could choose what counts as right: read them, or add them to lock_files")]
 
 /-- The programs an audit built, copied to the app's `.lake/audited` with their hashes: what to ship. A program
 built anywhere else may come from other sources than the audited ones. -/
@@ -557,8 +619,13 @@ def keepPrograms (cfg : Config) (copy base : FilePath) : IO Unit := do
 gates, spec critic, contract, comparator (--paranoid), verified-code audit, self-test, trust manifest, bridge. -/
 def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String := none) :
     IO Unit := do
-  let cfg ← loadConfig cfgPath
   let base := cfgPath.parent.getD "."
+  -- results go to the app's own `.lake`; those of an earlier audit are not this one's, however this one ends
+  for d in [base / ".lake", base / ".lake" / "audited"] do
+    if let some m ← (try some <$> d.symlinkMetadata catch _ => Pure.pure none) then
+      unless m.type == .dir do die s!"{d} is not a directory"
+  if ← (base / ".lake" / "audited").pathExists then IO.FS.removeDirAll (base / ".lake" / "audited")
+  let cfg ← loadConfig cfgPath
   if let some e := expected then
     unless isLockId e do die s!"--lock wants the 64-hex-digit lock id `mil freeze` printed, not `{e}`"
   frameworkCheck cfg base
@@ -570,11 +637,9 @@ def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String 
     lockCovers cfg base
   else die "no spec.lock: the spec was never frozen. Freeze it after sign-off (`mil freeze`), or pass --allow-unfrozen for a development run"
   checkLakefile (base / cfg.implDir)
-  -- results go to the app's own `.lake`; those of an earlier audit are not this one's
-  for d in [base / ".lake", base / ".lake" / "audited", base / cfg.implDir / ".mil"] do
+  for d in [base / cfg.implDir / ".mil"] do
     if let some m ← (try some <$> d.symlinkMetadata catch _ => Pure.pure none) then
       unless m.type == .dir do die s!"{d} is not a directory"
-  if ← (base / ".lake" / "audited").pathExists then IO.FS.removeDirAll (base / ".lake" / "audited")
   withCleanCopy cfg base fun copy => do
     let copyPath := copy / "mil.json"
     let cfg ← loadConfig copyPath
@@ -582,7 +647,7 @@ def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String 
     if frozen then checkLock copyPath expected (inCopy := true)
     frameworkCheck cfg copy  -- again: the framework the app pins has been fetched now
     let proven ← sharedSteps cfg copyPath copy (paranoid := true) (inCopy := true)
-    let proven := proven ++ (← nativeStep copy true) ++ (← benchStep copy (copy / ".lake" / "native"))
+    let mut proven := proven ++ (← nativeStep copy true) ++ (← benchStep copy (copy / ".lake" / "native"))
     unless cfg.pure do
       IO.println "== self-test (Stage 5)"
       try selftestCmd copyPath
@@ -594,7 +659,10 @@ def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String 
     if cfg.audit.isSome then survivorsExplained cfg copy; coverageExplained cfg copy
     else IO.println "WARNING: legacy app (no `audit` section): the TRUST.md rules are not applied"
     if ← (copy / "bridge" / "lakefile.lean").pathExists then
-      IO.println "== bridge (tested against the spec, not proven)"; bridge cfg copy
+      IO.println "== bridge (tested against the spec, not proven)"
+      proven := proven ++ (← bridge cfg copy)
+    if (← (copy / "REQUIREMENTS.md").pathExists) && !cfg.lockFiles.contains "REQUIREMENTS.md" then
+      proven := proven ++ ["NOT SIGNED: REQUIREMENTS.md. It is not in lock_files, so its text may have changed since the sign-off"]
     keepPrograms cfg copy base
     let rest ← uncheckedPrograms cfg copy
     for l in proven do IO.println l

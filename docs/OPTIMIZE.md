@@ -3,9 +3,8 @@
 The idea comes from a server challenge ([RESEARCH.md](RESEARCH.md), section 3b). One entrant described the server in
 Lean first, proved that a cheap way of reading the data gives the same answers as the slow one, and only then generated
 the C. The proof is what made the shortcut safe to take. This guide does the same with `mil`, and
-[`examples/feed`](../examples/feed) is the result: a small web server whose requests went from about 60 to 3.3
-microseconds of processor time (first version against last, measured in turn on one laptop; clients send 16 requests at a
-time).
+[`examples/feed`](../examples/feed) is the result: a small web server whose requests went from about 60 to 3.6
+microseconds of processor time (on one laptop; clients send 16 requests at a time).
 
 | Step | What you get | How sure is it? |
 |---|---|---|
@@ -41,7 +40,8 @@ sign: whoever can change the goal can win without a better program.
 
 The workload is a script with two commands. `inputs <seed>` prints the questions of one round. `mil` asks the Lean
 definition for the right answers and passes them to `run <program> <inputs> <answers>`, which runs the program, compares
-every answer, and prints `{"wrong": 0, "measures": {…}}`. A program with a wrong answer gets no score.
+every answer, and prints `{"wrong": 0, "measures": {…}}`. A program with a wrong answer gets no score. `<answers>` can be
+read only once, so that the program cannot look there: read all of it before you start the program.
 
 Think about these before you sign:
 - **Is the workload like real use?** The program will become good at exactly this.
@@ -71,17 +71,21 @@ must match:
 ```
 
 `mil native mil.json` then
-1. runs the function on thousands of random inputs and compares each result with Lean's;
+1. runs the function on thousands of random inputs and compares each result with Lean's. A few arrays have 5,000, 20,000
+   and 70,000 elements, because a counter that is too small or a fixed buffer goes wrong only there. If the definition is
+   too slow for them, `mil` says so and tries none that long;
 2. does it again with checks for memory errors and undefined behavior, and with other values in memory that nothing was
    written to. A function that reads such memory gives a wrong answer then, if one of the inputs makes it matter;
 3. plants bugs in the code, one at a time, and counts how many of them the comparison notices.
 
 Look at the bugs that were not noticed. Often they change only the speed. If one changes answers, add inputs that reach
 it to `cases.py`. A function can be so small that fewer than five bugs fit in it; `mil` then says so, and you should read
-it yourself. The fields are explained at the top of `tools/native.py`. Rust and other languages are not supported yet.
+it yourself. A condition on the inputs (`when`) must be a definition of the frozen spec. The fields are explained at the top of `tools/native.py`. Rust and other languages are not supported yet.
 
-**This is a test, not a proof.** An error on an input that nobody tried stays hidden. The verdict says so:
-`tested, not proven: feed_once is Feed.Spec.feed`.
+**This is a test, not a proof.** An error on an input that nobody tried stays hidden. The verdict says so, with the length
+of the longest array: `tested, not proven: feed_once is Feed.Spec.feed`. Two things are not tested at all. The function is
+never called from two threads at once. And it is compared with the rule, not with the design you proved, so nothing notices
+C++ that takes another way to the same answers.
 
 `native/program.json` says how the whole program is built: its name, sources, flags and libraries.
 
@@ -97,13 +101,19 @@ goes into `IMPROVEMENTS.md`:
 | Verdict | Meaning |
 |---|---|
 | kept | right, within the limits, and better in two separate series of measurements |
-| promising | perhaps better, but too little or too uncertain to keep |
+| small gain | really better, but by less than `min_gain_percent` |
+| inconclusive | the noise was larger than the gain. The row says how large a gain would have shown |
 | dead end | no difference that could be measured, or worse |
 | rejected | wrong answers, or over a limit |
 | correction | a repair: right, and the version to beat from now on, whatever its speed |
 
 Read that file before you try something, so that no idea is tried twice. `mil improve --restore mil.json` puts the best
-version back; the other one stays in `.mil/tried/`. `mil bench mil.json` compares without keeping or logging anything.
+version of the program back. It leaves your tests and notes alone, and first saves all of `native/` in
+`.mil/before-restore/`. Every version that was tried stays in `.mil/versions/`. `mil bench mil.json` only measures: it logs
+nothing, and it does not run `mil native`.
+
+One bad run of the best version, such as a limit missed on a busy machine, is tried again. Only wrong answers, or three
+failures on the same inputs, count against it.
 
 If you find an error in the best version, repair it and run `mil improve --correct mil.json "<what was wrong>"`: a repair
 need not be faster. If the goal or the spec changed and the best version no longer meets it, the next version that does

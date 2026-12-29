@@ -16,7 +16,7 @@ STUFF = """size_t part(const uint8_t *p, size_t n, uint8_t *out, size_t cap) {
 """
 crc = dict(matches="LeanKV.Spec.crc32c", module="LeanKV.Spec.Log", args=["u8[]"], returns="u32")
 stuff = dict(matches="LeanKV.Spec.stuff", module="LeanKV.Spec.Log", args=["u8[]"], returns="u8[]", capacity=[2, 0])
-size = dict(matches="LeanKV.Spec.commonPrefixLen", module="LeanKV.Spec.Store", args=["u8[]", "u8[]"], returns="u64")
+prefix = size = dict(matches="LeanKV.Spec.commonPrefixLen", module="LeanKV.Spec.Store", args=["u8[]", "u8[]"], returns="u64")
 PREFIX = "uint64_t part(const uint8_t *a, size_t n, const uint8_t *b, size_t m) { size_t i = 0; while (i < n && i < m && a[i] == b[i]) i++; return i; }\n"
 
 # name, the part, its source, what the script must say (None: it is accepted), more files
@@ -24,6 +24,7 @@ CASES = [
     ("a right part", crc, BYTEWISE % ("", ""), None),
     ("an array result", stuff, STUFF, None),
     ("two arrays, only where the spec's condition holds", {**size, "when": "LeanKV.Spec.bytesLt"}, PREFIX, None),
+    ("a header by another name", {**crc, "sources": ["part.c", "table.inc"]}, '#include "table.inc"\n' + BYTEWISE % ("", ""), None, {"table.inc": "/* nothing */\n"}),
     ("the app's own inputs", {**crc, "cases": "cases.py"}, BYTEWISE % ("", ""), None, {"cases.py": "def part(rng): return [rng.randbytes(rng.randint(0, 9))]\n"}),
     ("wrong for one length", crc, BYTEWISE % ("if (n == 33) c = 0;", ""), "is not LeanKV.Spec.crc32c (as it ships)"),
     ("wrong when its input is not aligned", crc, BYTEWISE % ("if ((uintptr_t)p % 16 == 5) c = 0;", ""), "is not LeanKV.Spec.crc32c (as it ships)"),
@@ -40,10 +41,17 @@ CASES = [
     ("arguments the definition does not take", {**crc, "args": ["u32[]"]}, "uint32_t part(const uint32_t *p, size_t n) { return 0; }\n", "does not take the arguments"),
     ("a condition that is almost never met", {**size, "when": "LeanKV.Spec.bytesLt", "cases": "cases.py", "runs": 1000}, PREFIX, "inputs meet",
      {"cases.py": "def part(rng): return [[1], [1]]\n"}),
+    ("a count in bytes that is never added up in time", {**crc, "matches": "LeanKV.Spec.stuff", "returns": "u8[]", "capacity": [2, 0]},
+     STUFF.replace("size_t k = 0;", "size_t k = 0; uint8_t seen = 0; for (size_t i = 0; i < n; i++) seen += p[i] == 1; size_t ones = 0; for (size_t i = 0; i < n; i++) ones += p[i] == 1; if (ones > 4000 && seen != ones) return 0;"), "is not LeanKV.Spec.stuff"),
     ("a very small right part", {**crc, "matches": "LeanKV.Spec.stuffByte", "args": ["u8"], "returns": "u8[]", "capacity": [0, 2]},
      "size_t part(uint8_t b, uint8_t *out, size_t cap) { *out = b; if (b == 199) out[1] = 0; return b == 199 ? 2 : 1; }\n", None),
     ("reads memory that nothing was written to", crc, BYTEWISE % ("uint8_t t[64]; if (n > 0 && n < 20) t[n] = 1; if (t[40] == 0xFE) c = 0;", ""), "is not LeanKV.Spec.crc32c"),
     ("inputs that would not show a bug", {**crc, "min_score": 1}, CRC.replace("crc32c(", "part("), "of the planted bugs noticed, below 1"),
+    # realistic mistakes that only a long array, or the same place used again, brings out
+    ("a 16-bit count", prefix, "uint64_t part(const uint8_t *a, size_t n, const uint8_t *b, size_t m) { uint16_t i = 0; while (i < n && i < m && a[i] == b[i]) i++; return i; }\n", "is not LeanKV"),
+    ("a fixed buffer of 4096", crc, "#include <string.h>\n" + BYTEWISE.replace("uint32_t part(", "static uint8_t t[4096];\nuint32_t part(") % ("memcpy(t, p, n);", ""), "is not LeanKV.Spec.crc32c (as it ships)"),
+    ("keeps the last answer by address and length", crc, "static const uint8_t *q; static size_t m; static uint32_t old;\n" + BYTEWISE % ("if (p == q && n == m && n) return old;", "q = p; m = n; old = ~c;"), "is not LeanKV.Spec.crc32c (as it ships)"),
+    ("a condition that nobody signed", {**crc, "args": ["u8[]"], "when": "List.isEmpty"}, BYTEWISE % ("", ""), "The condition must be one of the frozen spec's"),
     ("a source outside the folder", {**crc, "sources": ["../x.c"]}, "", "is not a file in native/"),
     ("a flag that loads a plugin", {**crc, "flags": ["-fplugin=x.so"]}, BYTEWISE % ("", ""), "is not allowed"),
 ]

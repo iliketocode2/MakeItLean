@@ -9,9 +9,15 @@ on:
   workflow_dispatch:
 
 jobs:
-  check:
+  # the parts do not depend on each other, so a failure in one does not hide what the others find
+  part:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, apps, fresh, "cheats:1/4", "cheats:2/4", "cheats:3/4", "cheats:4/4"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,9 +54,22 @@ jobs:
             tests/comparator-smoke/.lake
             examples/*/.lake
             examples/*/impl/.lake
-          key: lake-${{ hashFiles('lean-toolchain', '**/lean-toolchain', '**/lake-manifest.json') }}-${{ github.sha }}
+          key: lake-${{ hashFiles('lean-toolchain', '**/lean-toolchain', '**/lake-manifest.json') }}-${{ matrix.part }}-${{ github.sha }}
           restore-keys: |
+            lake-${{ hashFiles('lean-toolchain', '**/lean-toolchain', '**/lake-manifest.json') }}-${{ matrix.part }}-
             lake-${{ hashFiles('lean-toolchain', '**/lean-toolchain', '**/lake-manifest.json') }}-
 
-      - name: All checks
-        run: tests/all.sh
+      - name: The checks of this part
+        run: tests/all.sh --part "$PART"
+        env:
+          PART: ${{ matrix.part }}
+
+  # one result to require before a merge: every part passed
+  check:
+    needs: part
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.part.result }}

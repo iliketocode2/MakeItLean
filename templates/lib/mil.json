@@ -23,7 +23,10 @@
     "AppName/Spec.lean",
     "AppName/Spec/Model.lean",
     "AppName/Spec/Properties.lean",
-    "AppName/Spec/Contract.lean"
+    "AppName/Spec/Contract.lean",
+    "REQUIREMENTS.md",
+    "bridge/Check.lean",
+    "bridge/cases.py"
   ],
   "audit": {
     "verified": [

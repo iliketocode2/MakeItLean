@@ -13,32 +13,37 @@
 The workload is locked too. It is called in two ways, in the sandbox:
     workload.py inputs <seed>                       prints the arguments for `answers`, one call per line
     workload.py run <program> <inputs> <answers>    runs the program, compares every answer with the ones the Lean
-                                                    definition gave, and prints {"wrong": 0, "measures": {...}}
+                                                    definition gave, and prints {"wrong": 0, "measures": {...}}.
+                                                    <answers> can be read once, so that the program cannot read it:
+                                                    read all of it before you start the program
 `native/program.json` says how the program is built: {"name": "feedd", "sources": ["main.cc"], "flags": ["-O3"], "libs": []}
 
     bench.py bench <app> [--against DIR]     compare the working files with the best version so far (or DIR)
     bench.py improve <app> --idea "..."      the same, then keep or reject the change, and write that to IMPROVEMENTS.md
              [--correct]  this change repairs an error: if it passes every test, it is the best version, however fast
     bench.py audit <app> --out DIR           right answers and within the limits? Leaves the program in DIR
-    bench.py restore <app>                   put the best version back (the rejected one stays in .mil/tried/)
+    bench.py restore <app>                   put the best version back (all of native/ is saved in .mil/before-restore/ first)
+
+Every version that was tried stays in .mil/versions/<version>, and nothing there is overwritten.
 
 Each round gives both versions the same new inputs, in random order. The verdict is about the ratio between the two,
 with its 99% interval over the rounds. A change is kept only if a second, independent series agrees, because whoever
 tries many ideas will see some of them win by luck. Speed is measured, on this machine and this workload. Nothing
 here proves it.
 """
-import argparse, concurrent.futures, datetime, hashlib, json, math, os, random, re, shutil, statistics, subprocess, sys, tempfile
+import argparse, concurrent.futures, datetime, hashlib, json, math, os, random, re, shutil, statistics, subprocess, sys, tempfile, threading
 
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE)
 import native
 from native import Failed, need
 
 LOG = "IMPROVEMENTS.md"
+NOT_BUILT = (".py", ".md", ".txt", "/native.json", "/mil_native.h")  # tests and notes: neither compiled nor part of the version
 STANDS = ("start", "kept", "correction")  # the verdicts after which a version is the best one
 HEAD = """# Improvements tried
 
 Written by `mil improve`. Read it before you try something: an idea marked "dead end" was measured and did not help.
-"Promising" means that the gain was too small or too uncertain to keep.
+"Small gain" means real, but less than the goal asks for. "Inconclusive" means that the noise hid any difference there may be.
 
 | # | Date | Idea | Verdict | Result | Version |
 |---|---|---|---|---|---|
@@ -46,6 +51,10 @@ Written by `mil improve`. Read it before you try something: an idea marked "dead
 # Student's t, 99% two-sided, by degrees of freedom
 T99 = {4: 4.604, 5: 4.032, 6: 3.707, 7: 3.499, 8: 3.355, 9: 3.250, 10: 3.169, 11: 3.106, 12: 3.055, 13: 3.012, 14: 2.977, 15: 2.947,
        16: 2.921, 17: 2.898, 18: 2.878, 19: 2.861, 24: 2.797, 29: 2.756, 39: 2.708, 59: 2.660}
+
+
+class Wrong(Failed): """Wrong answers."""
+class Over(Failed): """Right answers, but over a limit."""
 
 
 def load_goal(app):
@@ -76,18 +85,20 @@ def program(folder):
     p = json.load(open(f, encoding="utf-8"))
     need(set(p) <= {"name", "sources", "flags", "libs"} and "name" in p and "sources" in p, "program.json: expected name, sources, flags and libs")
     need(native.NAME.fullmatch(p["name"]), "program.json: name: letters, digits and _ only")
-    for s in p["sources"]: need(re.fullmatch(r"[\w.-]+\.(c|cc|cpp)", s) and os.path.isfile(os.path.join(folder, "native", s)), f"program.json: {s} is not a .c, .cc or .cpp file in native/")
+    for s in p["sources"]: need(re.fullmatch(r"[\w.-]+\.(c|cc|cpp|cxx)", s) and os.path.isfile(os.path.join(folder, "native", s)), f"program.json: {s} is not a .c, .cc, .cpp or .cxx file in native/")
     for x in p.setdefault("flags", ["-O2"]): need(native.FLAG.fullmatch(x), f"program.json: flag {x} is not allowed")
     for x in p.setdefault("libs", []): need(re.fullmatch(r"\w+", x), f"program.json: library {x}")
     return p
 
 
+def built_from(folder): return [f for f in files_of(folder) if not f.endswith(NOT_BUILT)]
+
+
 def version(folder):
-    """The hash of what the program is built from. New tests for its parts do not make it another program."""
+    """The hash of what the program is built from: every file that the compiler can see (`compile_program` copies no
+    other). New tests for its parts do not make it another program."""
     h = hashlib.sha256()
-    for f in files_of(folder):
-        if f.endswith((".c", ".cc", ".cpp", ".h", ".hh", "/program.json")) and not f.endswith("/mil_native.h"):
-            h.update(f.encode() + b"\0" + hashlib.sha256(open(os.path.join(folder, f), "rb").read()).digest())
+    for f in built_from(folder): h.update(f.encode() + b"\0" + hashlib.sha256(open(os.path.join(folder, f), "rb").read()).digest())
     return h.hexdigest()[:12]
 
 
@@ -102,19 +113,43 @@ def files_of(folder):
     return out
 
 
-def snapshot(app, to):
-    tmp = to + ".new"; shutil.rmtree(tmp, ignore_errors=True)
-    for f in files_of(app):
-        os.makedirs(os.path.dirname(os.path.join(tmp, f)), exist_ok=True); shutil.copy2(os.path.join(app, f), os.path.join(tmp, f))
-    if os.path.isdir(to): shutil.rmtree(to)
-    os.makedirs(os.path.dirname(to), exist_ok=True); os.rename(tmp, to)
+def copy(files, a, b):
+    for f in files: os.makedirs(os.path.dirname(os.path.join(b, f)), exist_ok=True); shutil.copy2(os.path.join(a, f), os.path.join(b, f))
+
+
+def unused(path):
+    n = 1
+    while os.path.lexists(f"{path}-{n}"): n += 1
+    return f"{path}-{n}"
+
+
+def stored(app, v):
+    """Where version `v` is, or None. (.mil/best and .mil/tried are from before versions were kept by name.)"""
+    for d in (f"versions/{v}", "best", f"tried/{v}"):
+        d = os.path.join(app, ".mil", d)
+        if os.path.isdir(os.path.join(d, "native")) and version(d) == v: return d
+    return None
+
+
+def store(app):
+    """Keep the working files under the name of their version. Nothing stored is ever overwritten."""
+    v = version(app); d = stored(app, v)
+    if d: return d
+    d = os.path.join(app, ".mil", "versions", v)
+    if os.path.lexists(d): os.rename(d, unused(d + ".damaged"))
+    os.makedirs(os.path.dirname(d), exist_ok=True)
+    tmp = tempfile.mkdtemp(dir=os.path.dirname(d), prefix=".new-")
+    copy(files_of(app), app, tmp); os.rename(tmp, d)
+    return d
 
 
 def compile_program(folder, tmp, what):
     p = program(folder)
     d = tempfile.mkdtemp(dir=tmp)
-    for f in files_of(folder): os.makedirs(os.path.dirname(os.path.join(d, f)), exist_ok=True); shutil.copy2(os.path.join(folder, f), os.path.join(d, f))
+    copy(built_from(folder), folder, d)
     work, objs = os.path.join(d, "native"), []
+    parts = os.path.join(folder, "native", "native.json")  # the prototypes come from here, whatever mil_native.h says
+    if os.path.isfile(parts): open(os.path.join(work, "mil_native.h"), "w").write(native.header(native.load(parts)[1]))
     cxx = any(not s.endswith(".c") for s in p["sources"])
     build = lambda s: native.boxed(["gcc" if s.endswith(".c") else "g++", "-c", *p["flags"], "-Wall", s, "-o", s + ".o"], work, True, timeout=300)
     with concurrent.futures.ThreadPoolExecutor(4) as ex:
@@ -160,18 +195,49 @@ def measure(goal, app, binary, batch, tmp, what):
     seed, lines, answers = batch
     d = tempfile.mkdtemp(dir=tmp)
     shutil.copy2(os.path.join(app, goal["workload"]), os.path.join(d, "workload.py")); shutil.copy2(binary, os.path.join(d, "program"))
-    open(os.path.join(d, "inputs"), "w").write("\n".join(lines) + "\n"); open(os.path.join(d, "answers"), "w").write("\n".join(answers) + "\n")
-    try: code, out, err = native.boxed(["python3", "-I", "workload.py", "run", "/work/program", "/work/inputs", "/work/answers"], d, timeout=600)
-    finally: shutil.rmtree(d, ignore_errors=True)
+    open(os.path.join(d, "inputs"), "w").write("\n".join(lines) + "\n")
+    # through a pipe, which is empty once the workload has read it: the program can see the workload's files
+    end, start = os.pipe()
+    def give():
+        try:
+            with open(start, "wb") as o: o.write(("\n".join(answers) + "\n").encode())
+        except BrokenPipeError: pass
+    giver = threading.Thread(target=give, daemon=True); giver.start()
+    try:
+        with open(end, "rb") as answer_pipe:
+            code, out, err = native.boxed(["python3", "-I", "workload.py", "run", "/work/program", "/work/inputs", "/dev/stdin"], d, stdin=answer_pipe, timeout=600)
+    finally: giver.join(); shutil.rmtree(d, ignore_errors=True)
     r = last_json(out)
     need(code == 0 and r is not None, f"{what}: the workload failed (seed {seed}): {'took more than 600 s' if code is None else err[-1500:]}")
-    need(r.get("wrong") == 0, f"{what}: WRONG ANSWERS (seed {seed}): {native.short(str(r.get('why', r.get('wrong'))))}\nA wrong program has no speed.")
+    if r.get("wrong") != 0: raise Wrong(f"{what}: WRONG ANSWERS (seed {seed}): {native.short(str(r.get('why', r.get('wrong'))))}\nA wrong program has no speed.")
     m = r["measures"]; n = goal["measure"]["name"]
     need(isinstance(m.get(n), (int, float)) and m[n] > 0 and math.isfinite(m[n]), f"{what}: the workload reported no {n}")
     for l in goal["limits"]:
         need(isinstance(m.get(l["name"]), (int, float)), f"{what}: the workload reported no {l['name']}")
-        need(m[l["name"]] <= l.get("max", math.inf) and m[l["name"]] >= l.get("min", -math.inf), f"{what}: over the limit: {l['name']} is {m[l['name']]:.4g} ({json.dumps(l)})")
+        if not l.get("min", -math.inf) <= m[l["name"]] <= l.get("max", math.inf): raise Over(f"{what}: over the limit: {l['name']} is {m[l['name']]:.4g} ({json.dumps(l)})")
     return m[n]
+
+
+def measure_old(goal, app, binary, batch, tmp):
+    """The version so far was tested before it was kept. So one bad run (a busy machine, a limit just missed) does not
+    count against it: only wrong answers, or failing three times on the same inputs."""
+    for left in (2, 1, 0):
+        try: return measure(goal, app, binary, batch, tmp, "the version so far")
+        except Wrong: raise
+        except Failed as e:
+            if not left: raise
+            print(f"NOTE: {str(e).splitlines()[0]}. Trying the same inputs again", flush=True)
+
+
+def measure_new(goal, app, binary, batch, tmp, what="the change"):
+    """A wrong answer or a crash rejects the change at once; a limit, when it is missed in two of three runs."""
+    missed = 0
+    for _ in range(3):
+        try: return measure(goal, app, binary, batch, tmp, what)
+        except Over as e:
+            missed += 1
+            if missed == 2: raise
+            print(f"NOTE: {e}. Trying the same inputs again", flush=True)
 
 
 def interval(logs):
@@ -186,30 +252,31 @@ def compare(goal, app, old, new, tmp):
     batches = prepare(goal, app, goal["rounds"], tmp)
     logs, olds, news = [], [], []
     for b in batches[:1]:  # (a first round that is not counted: caches, page tables, processor speed)
-        measure(goal, app, old, b, tmp, "the version so far"); measure(goal, app, new, b, tmp, "the change")
+        measure_old(goal, app, old, b, tmp); measure_new(goal, app, new, b, tmp)
     for b in batches:
         r = {}
         for k in random.sample("on", 2):
-            r[k] = measure(goal, app, old if k == "o" else new, b, tmp, "the version so far" if k == "o" else "the change")
+            r[k] = measure_old(goal, app, old, b, tmp) if k == "o" else measure_new(goal, app, new, b, tmp)
         olds.append(r["o"]); news.append(r["n"])
         gain = math.log(r["o"] / r["n"]) if goal["measure"]["better"] == "lower" else math.log(r["n"] / r["o"])
         logs.append(gain)
     lower = goal["measure"]["better"] == "lower"
-    lo, mid, hi = (100 * (1 - math.exp(-x) if lower else math.exp(x) - 1) for x in interval(logs))
+    percent = lambda x: 100 * (1 - math.exp(-x) if lower else math.exp(x) - 1)
+    a, b, c = interval(logs); lo, mid, hi = map(percent, (a, b, c))
     typical = lambda l: math.exp(statistics.fmean(map(math.log, l)))  # so that the change between the two is `mid`
-    return lo, mid, hi, f"{goal['measure']['name']} {typical(olds):.4g} to {typical(news):.4g}"
+    return lo, mid, hi, percent(c - b), f"{goal['measure']['name']} {typical(olds):.4g} to {typical(news):.4g}"
 
 
 def verdict(goal, r):
-    lo, mid, hi, change = r; least = goal["min_gain_percent"]
+    lo, mid, hi, visible, change = r; least = goal["min_gain_percent"]
     way = -1 if goal["measure"]["better"] == "lower" else 1  # shown as the change of the measure itself
     a, b = sorted((way * lo, way * hi))
     text = f"{change}: {way * mid:+.1f}% (99% interval {a:+.1f}% to {b:+.1f}%)"
     if lo > 0 and mid >= least: return "better", text
     if hi < 0: return "worse", text
-    if mid >= least: return "unclear", text + ": the noise is larger than the gain"
+    if mid >= least: return "unclear", text + f": inconclusive. With this much noise, only a gain above about {visible:.0f}% would have shown"
     if lo > 0: return "small", text + f": a real gain, but below the {least}% you asked for"
-    return "none", text + ": no clear difference"
+    return "none", text + f": no clear difference (a gain above about {visible:.0f}% would have shown)"
 
 
 # ---------------------------------------------------------------- the log
@@ -231,12 +298,29 @@ def add_row(app, idea, what, result, v):
 
 def best(app):
     """The best version so far: the last one the log says was kept."""
-    d = os.path.join(app, ".mil", "best"); kept = [r for r in rows(app) if r[3] in STANDS]
+    kept = [r for r in rows(app) if r[3] in STANDS]
     if not kept: return None
-    want = kept[-1][5]
-    if version(app) == want: snapshot(app, d); return d  # (a fresh clone, or new tests for the same program)
-    if os.path.isdir(d) and version(d) == want: return d
-    raise Failed(f"the best version, {want}, is in neither .mil/best nor the working files. Check out the commit whose {LOG} ends with it, and run `mil bench` there once")
+    want = kept[-1][5]; d = stored(app, want)
+    if d: return d
+    if version(app) == want: return store(app)  # (a fresh clone)
+    raise Failed(f"the best version, {want}, is in neither .mil/versions nor the working files. Check out the commit whose {LOG} ends with it, and run `mil bench` there once")
+
+
+def restore(app):
+    b = best(app); need(b, "nothing was kept yet")
+    if version(app) == version(b): print("the working files are the best version already"); return
+    saved = unused(os.path.join(app, ".mil", "before-restore", str(datetime.date.today())))
+    copy(files_of(app), app, saved)
+    good = built_from(b); copy(good, b, app)
+    for f in built_from(app):
+        if f not in good: os.remove(os.path.join(app, f))
+    said, parts = "Your tests and notes stay as they are", "native/native.json"
+    if os.path.isfile(os.path.join(app, parts)):
+        try: native.load(os.path.join(app, parts))
+        except (Failed, KeyError, ValueError, TypeError):  # it lists a file that only the other version had
+            if os.path.isfile(os.path.join(b, parts)): copy([parts], b, app); said = "So is native.json, which named files that only the other version has. Your other tests and notes stay as they are"
+            else: said = "native.json names files that only the other version has: correct it"
+    print(f"the program in native/ is version {version(app)} again. {said}. All of native/ as it was is in {saved}")
 
 
 def machine(goal):
@@ -252,24 +336,21 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="mil-bench-") as tmp:
             if a.mode == "restore":
-                b = best(app); need(b, "nothing was kept yet")
-                now = version(app)
-                if now == version(b): print("the working files are the best version already"); return
-                t = os.path.join(app, ".mil", "tried", now); snapshot(app, t)
-                for f in files_of(app): os.remove(os.path.join(app, f))
-                for f in files_of(b): os.makedirs(os.path.dirname(os.path.join(app, f)), exist_ok=True); shutil.copy2(os.path.join(b, f), os.path.join(app, f))
-                print(f"native/ is version {version(app)} again. What was there is in {t}"); return
+                restore(app); return
             goal, frozen = load_goal(app)
             if a.mode != "audit": machine(goal)
             if not frozen: print("WARNING: the goal is not signed off (no spec.lock)")
             v = version(app)
             if a.mode == "audit":  # of the clean copy: right answers, within the limits, and which version this is
                 b = compile_program(app, tmp, "the program")
-                r = [measure(goal, app, b, x, tmp, "the program") for x in prepare(goal, app, 5, tmp)]
+                r = [measure_new(goal, app, b, x, tmp, "the program") for x in prepare(goal, app, 5, tmp)]
                 os.makedirs(a.out, exist_ok=True); shutil.copy2(b, a.out)
                 kept = [x for x in rows(app) if x[3] in STANDS]
                 state = "never compared with another" if not kept else f"idea {kept[-1][0]} in {LOG}" if kept[-1][5] == v else f"NOT the version kept last ({kept[-1][5]})"
                 print(f"measured, not proven: {os.path.basename(b)} version {v} ({state}): {goal['measure']['name']} {statistics.median(r):.4g} on {machine(goal)}"); return
+            def reject(e, when=""):
+                store(app); n = add_row(app, a.idea, "rejected", native.short("; ".join(l.strip() for l in str(e).strip().split("\n") if "has no speed" not in l).removeprefix("the change: "), 400), version(app))
+                print(f"idea {n} REJECTED{when}: {e}", file=sys.stderr); sys.exit(1)
             if a.mode == "improve":
                 need(a.idea and a.idea.strip(), "say what the idea is, for the log")
                 if version(app) in [x[5] for x in rows(app)] and best(app) and version(best(app)) != v:
@@ -279,32 +360,31 @@ def main():
                     print(p.stdout, end="", flush=True)
                     if p.returncode not in (0, 3): raise Failed("the change could not be tested, so nothing was logged: " + p.stderr.strip())
                     if p.returncode == 3:
-                        why = p.stderr.strip()
-                        n = add_row(app, a.idea, "rejected", why.split("\n")[0], version(app)); snapshot(app, os.path.join(app, ".mil", "tried", version(app)))
-                        print(f"idea {n} REJECTED before measuring: {why}", file=sys.stderr); sys.exit(1)
+                        reject(p.stderr.strip(), " before measuring")
                     v = version(app)  # (native.py may have written mil_native.h)
             new = compile_program(app, tmp, "the change")
             against = os.path.abspath(a.against) if a.against else best(app)
             if against is None:
-                r = [measure(goal, app, new, b, tmp, "the program") for b in prepare(goal, app, 5, tmp)]
+                r = [measure_new(goal, app, new, b, tmp, "the program") for b in prepare(goal, app, 5, tmp)]
                 text = f"{goal['measure']['name']} {statistics.median(r):.4g}"
                 print(f"all answers right; {text} (from {min(r):.4g} to {max(r):.4g} in 5 rounds)")
                 if a.mode == "improve":
-                    snapshot(app, os.path.join(app, ".mil", "best")); add_row(app, a.idea, "start", text, v); print(f"version {v} is the one to beat")
+                    store(app); add_row(app, a.idea, "start", text, v); print(f"version {v} is the one to beat")
                 return
             if version(against) == v: print("nothing changed in native/ since that version, so there is nothing to compare"); sys.exit(1 if a.mode == "improve" else 0)
             def accept(what, text):
-                snapshot(app, os.path.join(app, ".mil", "best")); n = add_row(app, a.idea, what, text, v); print(f"idea {n}: {what}: {text}. Version {v} is the one to beat now")
+                store(app); n = add_row(app, a.idea, what, text, v); print(f"idea {n}: {what}: {text}. Version {v} is the one to beat now")
             if a.mode == "improve":
                 # does the best version still meet the goal? The spec, the workload or the limits may have changed
                 tests = prepare(goal, app, 5, tmp)
                 try:
                     old = compile_program(against, tmp, "the version so far")
-                    for b in tests: measure(goal, app, old, b, tmp, "the version so far")
+                    for b in tests: measure_old(goal, app, old, b, tmp)
                     broken = None
                 except Failed as e: broken = str(e).split("\n")[0]
                 if broken or a.correct:
-                    r = [measure(goal, app, new, b, tmp, "the change") for b in tests]
+                    try: r = [measure_new(goal, app, new, b, tmp) for b in tests]
+                    except (Wrong, Over) as e: reject(e)
                     text = f"{goal['measure']['name']} {statistics.median(r):.4g}"
                     accept("start" if broken else "correction", f"{text}; {broken}" if broken else text); return
             old = compile_program(against, tmp, "the version so far")
@@ -314,18 +394,16 @@ def main():
                     print(f"{text}. Measuring again, to rule out luck", flush=True)
                     what, text = verdict(goal, compare(goal, app, old, new, tmp))
                     if what != "better": what = "unclear"; text = "the first series won, the second did not: " + text
-            except Failed as e:
-                if a.mode == "improve" and str(e).startswith(("the change: WRONG", "the change: over")):
-                    n = add_row(app, a.idea, "rejected", str(e).split("\n")[0][12:], v); snapshot(app, os.path.join(app, ".mil", "tried", v))
-                    print(f"idea {n} REJECTED: {e}", file=sys.stderr); sys.exit(1)
+            except (Wrong, Over) as e:
+                if a.mode == "improve" and str(e).startswith("the change: "): reject(e)
                 raise
             if a.mode == "bench": print(f"{what}: {text}"); return
-            label = {"better": "kept", "unclear": "promising", "small": "promising", "worse": "dead end", "none": "dead end"}[what]
-            snapshot(app, os.path.join(app, ".mil", "best" if label == "kept" else "tried/" + v))
+            label = {"better": "kept", "unclear": "inconclusive", "small": "small gain", "worse": "dead end", "none": "dead end"}[what]
+            store(app)
             n = add_row(app, a.idea, label, text, v)
             if label == "kept": print(f"idea {n} KEPT: {text}")
             else:
-                print(f"idea {n}: {label}: {text}. `mil improve --restore` puts the best version back; this one stays in .mil/tried/{v}"); sys.exit(1)
+                print(f"idea {n}: {label}: {text}. `mil improve --restore` puts the best version back; this one stays in .mil/versions/{v}"); sys.exit(1)
     except (Failed, KeyError, ValueError, TypeError, OSError) as e:
         print(f"mil {a.mode}: FAILED: {e}", file=sys.stderr); sys.exit(1)
 

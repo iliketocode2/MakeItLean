@@ -10,5 +10,6 @@ run_cmd do
   for a in ← liftCoreM (collectAxioms ``MATCHES) do
     unless [``propext, ``Classical.choice, ``Quot.sound].contains a do throwError "MATCHES rests on {a}: an open hole cannot be matched"
   liftIO <| IO.println s!"defined in: {env.header.moduleNames[i.toNat]!}"
+  if let some j := env.getModuleIdxFor? ``CONDITION then liftIO <| IO.println s!"condition in: {env.header.moduleNames[j.toNat]!}"
   for m in env.header.moduleNames do
     unless [`Init, `Std, `Lean].contains m.getRoot do liftIO <| IO.println s!"built from: {m}"

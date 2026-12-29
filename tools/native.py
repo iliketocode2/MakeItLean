@@ -6,10 +6,10 @@
     {"parts": [{"name": "crc32c",                    the C function (C linkage)
                 "matches": "App.Spec.crc32c",        a definition of the frozen spec
                 "module": "App.Spec.Model",          where it is
-                "sources": ["crc32c.c"],             in native/ (.c, or .cc/.cpp for C++), with the headers they use
+                "sources": ["crc32c.c"],             in native/ (.c, or .cc/.cpp/.cxx for C++), with the headers they use
                 "flags": ["-O3", "-msse4.2"],        how it ships; -O2 if left out (with a program.json: that file's)
                 "args": ["u8[]", "u32"], "returns": "u32",
-                "when": "App.Spec.ok",               optional: inputs the part may refuse to think about
+                "when": "App.Spec.ok",               optional: a condition of the frozen spec; only inputs that meet it count
                 "capacity": [2, 16],                 for an array result: 2 * (elements passed) + 16 is enough room
                 "cases": "cases.py",                 optional: `crc32c(rng)` gives one list of arguments
                 "runs": 20000, "min_score": 0.7}]}
@@ -20,15 +20,18 @@ result is written to `T *out, size_t capacity`, and the function returns how man
 
 For each part:
 1. ask the Lean definition for the right answers to random inputs (many short ones, sizes around powers of two,
-   extreme values), and require the definition to be in a locked file and to rest on no `sorry`;
-2. run the part on them, as it ships and at changing alignments, then again under the address and
+   extreme values, some that differ from the one before in one place, and arrays of 5,000, 20,000 and 70,000 elements
+   if the definition can answer those in 20 seconds a size), and require the definition to be in a locked file and to
+   rest on no `sorry`;
+2. run the part on them, as it ships, at changing alignments and in memory that is used again, then again under the address and
    undefined-behavior sanitizers, with buffers of exactly the right size, in another order, and with other values in
    memory that nothing was written to (a wrong answer shows that the part reads it);
 3. plant bugs (one operator, number or letter of a text changed) and count how many step 2 notices. Without that, passing would say
    little. A changed program that compiles to the same machine code is no bug and is not counted.
 
 The harness and the oracle are written here, not by the app. What is shown is agreement on the inputs tried:
-the part is tested, not proven. Everything of the app's runs in `bwrap`: no network, no home folder.
+the part is tested, not proven, and the last line says how long the longest array was. Nothing here calls a part from two
+threads at once. Everything of the app's runs in `bwrap`: no network, no home folder.
 
     python3 -I tools/native.py <app>/native/native.json [--seed N] [--part NAME] [--max-mutants N]
         [--timeout S] for one run of a part over all inputs
@@ -44,6 +47,8 @@ RANGE = {"u8": (0, 2**8 - 1), "u16": (0, 2**16 - 1), "u32": (0, 2**32 - 1), "u64
 FLAG = re.compile(r"-O[0-3s]|-O3|-std=[\w+]+|-m[\w.=+-]+|-funroll-loops|-ffast-math|-fno-[\w-]+|-D\w+(=\w+)?")
 NAME = re.compile(r"[A-Za-z_]\w*")
 LEAN = re.compile(r"[A-Za-z_][\w']*(\.[A-Za-z_][\w']*)*")
+SOURCE, HEADER = (".c", ".cc", ".cpp", ".cxx"), (".h", ".hh", ".hpp", ".hxx", ".inc")
+LARGE, LARGE_SECONDS = (5000, 20000, 70000), 20  # above a page of memory, a 14-bit and a 16-bit count
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-ftrivial-auto-var-init=pattern"]
 
 
@@ -76,7 +81,7 @@ def load(path):
         for s in p["sources"] + ([p["cases"]] if "cases" in p else []):
             f = os.path.join(here, s)
             need(re.fullmatch(r"[\w.-]+", s) and os.path.isfile(f) and not os.path.islink(f), f"{n}: {s} is not a file in native/")
-        for s in p["sources"]: need(s.endswith((".c", ".cc", ".cpp", ".h", ".hh")), f"{n}: {s}: expected .c, .cc or .cpp (or a header they use: .h, .hh)")
+        for s in p["sources"]: need(s.endswith(SOURCE + HEADER), f"{n}: {s}: expected {', '.join(SOURCE)} (or a header they use: {', '.join(HEADER)})")
         if shipped:  # the parts of a program are tested as they ship in it
             need("flags" not in p, f"{n}: `flags` belong in program.json, which builds this part")
             need(set(compiled(p)) <= set(shipped["sources"]), f"{n}: program.json does not build {compiled(p)}")
@@ -90,7 +95,7 @@ def load(path):
     return here, j["parts"]
 
 
-def compiled(p): return [s for s in p["sources"] if not s.endswith((".h", ".hh"))]
+def compiled(p): return [s for s in p["sources"] if not s.endswith(HEADER)]
 
 
 def prototype(p):
@@ -116,13 +121,13 @@ def harness(p):
             c = C_TYPE[t[:-2]]
             read.append(f"    size_t n{i}; char *m{i}, *k{i}; {c} *a{i} = 0;\n"
                         f"    {{ char *s = p + 1; n{i} = 0; if (*s != ']') {{ n{i} = 1; for (char *q = s; *q != ']'; q++) n{i} += *q == ','; }}\n"
-                        f"      size_t shift = SHIFT(round * {i + 1} + {i}) * sizeof({c}); m{i} = malloc(n{i} * sizeof({c}) + shift); k{i} = malloc(n{i} * sizeof({c}) + 1);\n"
+                        f"      size_t shift = SHIFT(round / 4 * {i + 1} + {i}) * sizeof({c}); static struct room r{i}; m{i} = TAKE(r{i}, n{i} * sizeof({c}) + shift); k{i} = malloc(n{i} * sizeof({c}) + 1);\n"
                         f"      a{i} = ({c} *)(m{i} + shift);\n"
                         f"      for (size_t j = 0; j < n{i}; j++) {{ a{i}[j] = ({c})NUM_{t[:-2]}(s, &s); s++; }}\n"
                         f"      if (n{i}) memcpy(k{i}, a{i}, n{i} * sizeof({c})); p = strchr(p, ']') + 1; if (*p == ' ') p++; }}\n")
             call += [f"a{i}", f"n{i}"]; total = f"n{i}"; decl.append(total)
             check.append(f"    if (n{i} && memcmp(k{i}, a{i}, n{i} * sizeof({c}))) {{ puts(\"changed-its-input\"); fflush(stdout); return 3; }}\n")
-            free.append(f"    free(m{i}); free(k{i});\n")
+            free.append(f"    GIVE(m{i}); free(k{i});\n")
         else:
             read.append(f"    {C_TYPE[t]} a{i} = ({C_TYPE[t]})NUM_{t}(p, &p); if (*p == ' ') p++;\n"); call.append(f"a{i}")
     r = p["returns"]
@@ -137,7 +142,12 @@ def harness(p):
         body = f"    {C_TYPE[r]} out = {p['name']}({', '.join(call)});\n" + "".join(check) + f"    {fmt(r, 'out')};\n"
     nums = "".join(f"#define NUM_{t}(s, e) {'strtoll' if t == 'i64' else 'strtoull'}(s, e, 10)\n" for t in C_TYPE)
     return ("#define _GNU_SOURCE\n#include <inttypes.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include \"mil_native.h\"\n" + nums +
-            "#ifdef EXACT\n#define SHIFT(x) 0\n#else\n#define SHIFT(x) ((x) % 16)\n#endif\n"
+            "struct room { char *at; size_t size; };\n"
+            # with memory checks: a new place of exactly the right size. As it ships: the same place for one input after
+            # another, as a caller's own buffer would be, so that a part must not take an old address for old contents
+            "#ifdef EXACT\n#define SHIFT(x) 0\n#define TAKE(r, n) ((void)(r), malloc(n))\n#define GIVE(m) free(m)\n#else\n#define SHIFT(x) ((x) % 16)\n"
+            "static char *take(struct room *r, size_t n) { if (!r->at || n > r->size) { free(r->at); r->size = 2 * n + 4096; r->at = malloc(r->size); } return r->at; }\n"
+            "#define TAKE(r, n) take(&(r), n)\n#define GIVE(m) ((void)(m))\n#endif\n"
             "int main(void) {\n  char *line = 0; size_t room = 0; size_t round = 0;\n  while (getline(&line, &room, stdin) > 0) {\n    char *p = line; round++;\n"
             + "".join(read) + body + "    putchar('\\n'); fflush(stdout);\n" + "".join(free) + "  }\n  free(line);\n  return 0;\n}\n")
 
@@ -200,7 +210,7 @@ def disagreement(run, lines, want, timeout):
     return None
 
 
-def short(s): return s if len(s) <= 200 else f"{s[:140]}… ({len(s)} characters)"
+def short(s, most=200): return s if len(s) <= most else f"{s[:most - 60]}… ({len(s)} characters)"
 
 
 # ---------------------------------------------------------------- inputs
@@ -221,6 +231,31 @@ def array(rng, t):
     if rng.random() < 0.7: return [rng.randint(*RANGE[t]) for _ in range(n)]
     few = [number(rng, t) for _ in range(rng.randint(1, 3))]  # few values, so that equal neighbors and runs occur
     return [rng.choice(few) for _ in range(n)]
+
+
+def neighbor(rng, a, types):
+    """The same arguments with one element or number changed: a part that remembers its last input may not notice."""
+    a = [list(x) if isinstance(x, (list, tuple, bytes)) else x for x in a]; i = rng.randrange(len(a)); t = types[i]
+    if not t.endswith("[]"): a[i] = number(rng, t)
+    elif a[i]: a[i][rng.randrange(len(a[i]))] = number(rng, t[:-2])
+    return a
+
+
+def large(rng, types, n):
+    """Arrays of about `n` elements: one value everywhere (counters run over), few values, random and ascending ones."""
+    out = []
+    for kind in ("ones", "largest", "few", "random", "ascending"):
+        pick = [{"ones": 1, "largest": 2**64}.get(kind, rng.randrange(256)) for _ in range(1 if kind in ("ones", "largest") else 3)]
+        def value(t): return min(rng.choice(pick), RANGE[t][1])
+        def arr(t):
+            size = n + rng.randint(0, 16)
+            if kind in ("random", "ascending"): l = [rng.randint(*RANGE[t]) for _ in range(size)]; return sorted(l) if kind == "ascending" else l
+            return [value(t) for _ in range(size)]
+        out.append([arr(t[:-2]) if t.endswith("[]") else value(t) if kind != "random" else number(rng, t) for t in types])
+    return out
+
+
+def longest(line): return max((0 if w == "[]" else w.count(",") + 1 for w in line.split(" ") if w[0] == "["), default=0)
 
 
 def wire(v): return "[" + ",".join(str(int(x)) for x in v) + "]" if isinstance(v, (list, tuple, bytes)) else str(int(v))
@@ -248,38 +283,66 @@ def inputs(p, here, seed, tmp):
         own = [json.loads(l) for l in out.splitlines()]
         for a in own: need(isinstance(a, list) and len(a) == len(p["args"]) and all(map(fits, a, p["args"])), f"{p['name']}: {p['cases']} gave {short(str(a))}, which are not {p['args']}")
     make = lambda: [array(rng, t[:-2]) if t.endswith("[]") else number(rng, t) for t in p["args"]]
-    out = [[[] if t.endswith("[]") else 0 for t in p["args"]]] + own + [make() for _ in range(p["runs"] - len(own))]
+    out = [[[] if t.endswith("[]") else 0 for t in p["args"]]]
+    for i in range(p["runs"]):
+        if i % 6 == 5: out.append(neighbor(rng, out[-1], p["args"]))
+        else: out.append(own.pop() if own and (i % 2 or len(own) >= p["runs"] - i) else make())
     return [" ".join(map(wire, a)) for a in out]
+
+
+def answers(p, here, app, seed, tmp):
+    """The inputs that count, with Lean's answers: ([(input, answer)], where the definition is)."""
+    lines = inputs(p, here, seed, tmp); where, ask = oracle(p, app, tmp)
+    kept = [(l, w) for l, w in zip(lines, ask(lines)) if w != "-"]
+    if any(t.endswith("[]") for t in p["args"]):
+        rng = random.Random(seed + 1)
+        for n in LARGE:
+            more = [" ".join(map(wire, a)) for a in large(rng, p["args"], n)]
+            try: got = ask(more, LARGE_SECONDS)
+            except (Failed, subprocess.TimeoutExpired):
+                print(f"{p['name']}: NOTE: {p['matches']} is too slow, or too deep, for arrays of {n} elements, so none that long were tried"); break
+            kept += [(l, w) for l, w in zip(more, got) if w != "-"]
+    return kept, len(lines), where
 
 
 # ---------------------------------------------------------------- the oracle
 
-def ask_lean(p, app, lines, tmp):
+def oracle(p, app, tmp):
+    """Where the definition is, and a function from lines of arguments to its answers."""
     d = tempfile.mkdtemp(dir=tmp)
     def script(name):
         s = open(os.path.join(HERE, name), encoding="utf-8").read().replace("import MODULE", f"import {p['module']}").replace("MATCHES", p["matches"])
-        f = os.path.join(d, name); open(f, "w", encoding="utf-8").write(s.replace("WHEN", f"some (Mil.Run.run {p['when']})" if "when" in p else "none")); return f
-    def lake(*cmd):
-        r = subprocess.run(["lake", "env", *cmd], cwd=app, capture_output=True, text=True, timeout=1500)
+        f = os.path.join(d, name); open(f, "w", encoding="utf-8").write(s.replace("WHEN", f"some (Mil.Run.run {p['when']})" if "when" in p else "none").replace("CONDITION", p.get("when", p["matches"]))); return f
+    def ran(cmd, seconds, **more):
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=seconds, **more)
         need(r.returncode == 0, f"{p['name']}: the Lean definition gives no answers:\n{(r.stdout + r.stderr)[-2500:]}")
         return r.stdout
+    lake = lambda *cmd, seconds=1500: ran(["lake", "env", *cmd], seconds, cwd=app)
     said = lake("lean", script("native_check.lean"))
     where = re.search(r"^defined in: (\S+)$", said, re.M)[1]
+    if "when" in p:  # a condition nobody signed could leave out exactly the inputs that are answered wrongly
+        there = re.search(r"^condition in: (\S+)$", said, re.M)[1]
+        need(there.replace(".", "/") + ".lean" in locked(app)[0], f"{p['name']}: `when`: {p['when']} is defined in {there}, which the sign-off does not cover. The condition must be one of the frozen spec's")
     # as a compiled program if the C code that Lake keeps of the spec's modules is there: many times faster
     dirs = lake("printenv", "LEAN_PATH").strip().split(":")
     code = [next((c for x in dirs for c in [os.path.join(x, "../../ir", m.replace(".", "/") + ".c")] if os.path.isfile(c)), None)
             for m in re.findall(r"^built from: (\S+)$", said, re.M)]
-    src, files = script("native_oracle.lean"), [os.path.join(d, "in"), os.path.join(d, "out")]
-    with open(files[0], "w") as o: o.write("\n".join(lines) + "\n")
-    if None in code: lake("lean", "--run", src, *files)
-    else:
-        lake("lean", "--root=" + d, "-c", src + ".c", src); lake("leanc", "-O2", "-o", d + "/oracle", src + ".c", *code)
-        r = subprocess.run([d + "/oracle", *files], capture_output=True, text=True, timeout=1500)
-        need(r.returncode == 0, f"{p['name']}: the Lean definition gives no answers:\n{(r.stdout + r.stderr)[-2500:]}")
-    out = open(files[1]).read().split("\n")[:-1]
-    need(len(out) == len(lines), f"{p['name']}: the oracle gave {len(out)} answers to {len(lines)} inputs")
-    for l, a in zip(lines, out): need(a != "?", f"{p['name']}: {p['matches']} does not take the arguments {short(l)} (types {p['args']})")
-    return where, out
+    src = script("native_oracle.lean")
+    if None not in code: lake("lean", "--root=" + d, "-c", src + ".c", src); lake("leanc", "-O2", "-o", d + "/oracle", src + ".c", *code)
+    def ask(lines, seconds=1500):
+        files = [os.path.join(d, "in"), os.path.join(d, "out")]
+        with open(files[0], "w") as o: o.write("\n".join(lines) + "\n")
+        if None in code: lake("lean", "--run", src, *files, seconds=seconds)
+        else: ran([d + "/oracle", *files], seconds)
+        out = open(files[1]).read().split("\n")[:-1]
+        need(len(out) == len(lines), f"{p['name']}: the oracle gave {len(out)} answers to {len(lines)} inputs")
+        for l, a in zip(lines, out): need(a != "?", f"{p['name']}: {p['matches']} does not take the arguments {short(l)} (types {p['args']})")
+        return out
+    return where, ask
+
+
+def ask_lean(p, app, lines, tmp):
+    where, ask = oracle(p, app, tmp); return where, ask(lines)
 
 
 def locked(app):
@@ -329,12 +392,10 @@ def sample(all_mutants, rng, most):
 def test_part(p, here, app, seed, most, patience, tmp):
     n, rng = p["name"], random.Random(seed)
     texts = {s: open(os.path.join(here, s), encoding="utf-8").read() for s in p["sources"]}
-    lines = inputs(p, here, seed, tmp)
-    where, want = ask_lean(p, app, lines, tmp)
+    kept, asked, where = answers(p, here, app, seed, tmp)
     files, frozen = locked(app)
     need(where.replace(".", "/") + ".lean" in files, f"{n}: {p['matches']} is defined in {where}, which the sign-off does not cover. A part must match the frozen spec")
-    kept = [(l, w) for l, w in zip(lines, want) if w != "-"]
-    need(len(kept) >= max(500, p["runs"] // 10), f"{n}: only {len(kept)} of {len(lines)} inputs meet {p.get('when')}. Give `cases` that do")
+    need(len(kept) >= max(500, p["runs"] // 10), f"{n}: only {len(kept)} of {asked} inputs meet {p.get('when')}. Give `cases` that do")
     need(len({w for _, w in kept}) > 1, f"{n}: every answer is {kept[0][1]}: this shows nothing")
     lines, want = map(list, zip(*kept))
     order = list(range(len(lines))); rng.shuffle(order); again = [lines[i] for i in order], [want[i] for i in order]
@@ -378,8 +439,10 @@ def test_part(p, here, app, seed, most, patience, tmp):
     if total < 5: print(f"{n}: NOTE: it is so small that only {total} bugs could be planted. Read it")
     for f, line, what, _ in sorted(survived, key=lambda m: m[:2]): print(f"  not noticed: {f}:{line}: {what}")
     print(f"{n}: {caught} of {total} planted bugs noticed ({no_bug} more changed nothing or did not compile)")
+    size = f" (the longest array: {max(map(longest, lines))} elements)" if any(t.endswith("[]") for t in p["args"]) else ""
+    only = f", only where {p['when']} holds" if "when" in p else ""
     need(caught / total >= p["min_score"], f"{n}: {caught / total:.2f} of the planted bugs noticed, below {p['min_score']}. Give `cases` that reach the code above, or simplify it")
-    return f"tested, not proven: {n} is {p['matches']} (module {where}{'' if frozen else ', not frozen'}): {len(lines)} inputs, {caught} of {total} planted bugs noticed, seed {seed}"
+    return f"tested, not proven: {n} is {p['matches']} (module {where}{'' if frozen else ', not frozen'}): {len(lines)} inputs{size}{only}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), seed {seed}"
 
 
 def main():
@@ -400,7 +463,7 @@ def main():
                 if a.part in (None, p["name"]): done.append(test_part(p, here, app, seed, a.max_mutants, a.timeout, tmp))
         need(done, f"no part {a.part}")
         for l in done: print(l)
-    except (Failed, KeyError, ValueError, TypeError) as e:
+    except (Failed, KeyError, ValueError, TypeError, OSError) as e:
         print(f"mil native: FAILED (seed {seed}): {e}", file=sys.stderr); sys.exit(3 if isinstance(e, Differs) else 1)
 
 

@@ -2,7 +2,8 @@ import Lake
 open Lake DSL
 
 /-! AppName's bridge: the program other software talks to, and the checker that tests it. Outside
-`impl/`: `mil audit` does not look at it. `test.py` tests it, and a person reviews it. -/
+`impl/`, so nothing here is proven: `mil audit` tests it with `mil`'s own `test.py`, and a person reviews it.
+Of these files only `Main.lean`, `Check.lean` and `cases.py` are the app's. -/
 package appnameBridge where
   packagesDir := "../.lake/packages"
 

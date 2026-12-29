@@ -7,12 +7,16 @@ tests behind them. The guarantee is only as good as the spec: a proof shows the 
 spec says, not that the spec says what you meant. That is why you review the spec before it is
 frozen.
 
-## The four statuses in `TRUST.md`
+## The statuses in `TRUST.md`
+A status starts with one of these words; `mil audit` accepts no others.
+
 | Status | Meaning | Who checks it |
 |---|---|---|
 | **Proven** | A Lean theorem, checked by the kernel. The row must rest on something the audit pins: a declaration of the frozen spec, an obligation, or a pinned end-to-end theorem | `lake comparator` (sandboxed, independent kernels), the spec gates, the verified-code audit |
 | **Tested against the model** | Not proven. The trusted shell (parsing, printing, the serve loop) was run against the spec's own model on random commands, and changes `mil` made to it on purpose were caught | `mil selftest` |
 | **Tested** | A named test passes (for example, the CLI's exit codes, the kill test) | the app's tests |
+| **Checked at build time** | Examples (`#guard`) that Lean evaluates whenever the spec is built | `lake build` |
+| **Measured** | A speed or a size, on one machine and one workload | `mil bench` |
 | **Trusted** | Assumed, with the reason written down (the compiler, the operating system, `fsync`) | nobody: read these |
 
 ## What the audit checks, and what each check prevents
@@ -38,11 +42,11 @@ frozen.
 | Generated oracle: the model the shell is compared with is written by `mil` (the frozen spec's `cstep` from `dec []`, only the line protocol is the app's), and must be byte for byte what `mil` generates; `mil` picks the shell's and the oracle's executables from the checked lakefile: one per root module, each with its own file | an oracle written to agree with a broken shell |
 | Coverage: every constructor of the model's command and answer types was reached by the generator, or is explained in `TRUST.md` (apps at 0.7.0 or later) | a differential test that never sends a command, or never sees an answer |
 | Unproven-theorem gate: every theorem the shell and the oracle are compiled with (outside Lean's core library), and every definition of the implementation, rests on the three standard axioms; a spec's open obligations may not be used | an unproven `@[csimp]` lemma, `local` ones included, that swaps the compiled code of the spec's `cstep` or the verified `pick` |
-| Trust rules: every cited name exists; Proven rows are anchored; "Tested against the model" cites `selftest` | a trust manifest that claims proofs nobody has |
+| Trust rules: every cited name exists; every status is one of those above; every requirement that `REQUIREMENTS.md` states has a row; Proven rows are anchored; "Tested against the model" cites `selftest` | a trust manifest that claims proofs nobody has, or leaves out what nothing was done for |
 | Shell wiring (apps with a shell): the CLI's entry point mentions the verified functions, directly or through its helpers | forgetting to call the verified core. Whether every answer comes from it is for the self-test to show |
 | JSON gate: the implementation does not say how the library's own types are written or read as JSON | a proven result that the bridge prints as another |
-| Bridge test: the bridge is built from the copy and tested there with 20,000 random requests, judged by the frozen spec. Tested, not proven | a bridge that calls the function wrongly, on inputs like those the test tries |
-| Parts in C and C++ (`mil native`): each agrees with a definition of the frozen spec on random inputs, as it ships and with memory checks, and planted bugs are noticed (score ≥ `min_score`). `mil` writes the harness. Tested, not proven | a fast part that is wrong on inputs like those tried; a comparison that would notice nothing |
+| Bridge test: the bridge is built from the copy and tested there with 20,000 random requests. The test is `mil`'s own. The answers are judged by `bridge/Check.lean` and the examples in `bridge/cases.py`, which new apps have in the lock; the verdict says `NOT SIGNED` when they are not. Tested, not proven | a bridge that calls the function wrongly, on inputs like those the test tries |
+| Parts in C and C++ (`mil native`): each agrees with a definition of the frozen spec on random inputs, as it ships and with memory checks, and planted bugs are noticed (score ≥ `min_score`). `mil` writes the harness. Only inputs that meet a condition of the frozen spec may be left out, and the verdict names it, the longest array tried and the score. `native.json` itself is not locked: the verdict says which definition each part was compared with. Tested, not proven | a fast part that is wrong on inputs like those tried; a comparison that would notice nothing |
 | The goal (`goal.json`): it and its workload are locked, the program is built from the copy, gives the answers of the frozen definition and stays within the limits. The speed is measured, not proven | a goal made easier after the sign-off; a fast program with wrong answers |
 | Shell-helper gate (apps with a shell): in the modules counted as verified, the shell runs only code that the filled holes are made of, also inside `partial` functions | shell code kept in a verified file, where no theorem covers it and the self-test does not look |
 | The verdict says which function was proven to be which function of the spec (`proven: … is … (module …)`), read from the compiled solution that the comparator judged | taking a proof about one function for a proof about another with a similar name |

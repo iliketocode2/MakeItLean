@@ -21,6 +21,7 @@
     "Feed/Spec/Model.lean",
     "Feed/Spec/Properties.lean",
     "Feed/Spec/Contract.lean",
+    "REQUIREMENTS.md",
     "goal.json",
     "goal/workload.py"
   ],

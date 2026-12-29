@@ -7,13 +7,13 @@ and proven in Lean 4 first. The fast code comes after, in C, C++ or Lean, and is
    it. You review it with an English line beside every definition, and sign it off.
 2. **You say what is best.** A goal file names the measure, the workload and the limits, and is signed with the spec.
 3. **The design is proven.** Agents look for work that can be skipped, and prove that skipping it changes no answer.
-4. **The fast code is tested against the design.** `mil` compares every C or C++ function with its Lean definition on
-   thousands of random inputs, and plants bugs to see whether that comparison would notice them.
+4. **The fast code is tested against the rule.** `mil` compares every C or C++ function with the Lean definition of the
+   right answer, on thousands of random inputs, and plants bugs to see whether that comparison would notice them.
 5. **Only real gains stay.** `mil improve` measures each idea against the best version so far. It keeps what is right and
    measurably better, and logs the rest so that nobody tries it again.
 
 The example is a small web server, [examples/feed](examples/feed). A proven shortcut and a few measured changes took it
-from about 60 to 3.3 microseconds of processor time per request, on one laptop, with clients that send 16 requests at a
+from about 60 to 3.6 microseconds of processor time per request, on one laptop, with clients that send 16 requests at a
 time ([every idea, with its result](examples/feed/IMPROVEMENTS.md)).
 
 **What this does not do.** Speed is measured, never proven, and holds for one machine and one workload. C and C++ parts
@@ -109,7 +109,7 @@ app's packages, deleted afterwards (`MIL_KEEP_JUDGE=1` keeps it).
 | `agents/AGENTS.md`, `.claude/` | agent workflow, roles, guard hooks (`tools/hooks/`) |
 | `examples/` | Feed (the fast web server), LeanKV (the durable substrate), Counter, Ledger (with a TypeScript HTTP shell) |
 | `knowledge/` | Lean idioms (gathered on 4.36, checked on 4.37) and an index of reusable lemmas |
-| `tests/all.sh` | every check (CI runs it); `tests/cheats/`: every known way to a false AUDIT PASSED, each rejected |
+| `tests/all.sh` | every check (CI runs it, split into parts with `--part`); `tests/cheats/`: every known way to a false AUDIT PASSED, each rejected |
 | `Dockerfile`, `tools/mil-docker` | the container |
 
 ## License

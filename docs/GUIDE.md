@@ -130,7 +130,9 @@ is how the audit tells your lock from a forged one.
 | `must declare exactly one lean_exe with root …` / `same exeName` | the self-test cannot tell which program is the shell or the oracle | one `lean_exe` for `<App>Impl.Shell` and one for `<App>Impl.Oracle`, each with its own `exeName` |
 | `Contract gate FAILED` | the spec's holes or obligations differ from `mil.json` | fix the spec before the freeze |
 | `spec critic: … is missing` / `no #guard` | nobody tried to break the spec | the critic adds planted bugs in `<App>/SpecCritic/` |
-| `Trust rules FAILED: row …` | `TRUST.md` claims more than its evidence | cite the theorem that proves it, or lower the status |
+| `Trust rules FAILED: row …` | `TRUST.md` claims more than its evidence, or uses a status that is not in [GUARANTEES.md](GUARANTEES.md) | cite the theorem that proves it, or lower the status |
+| `REQUIREMENTS.md states R7, but no row says what it rests on` | the trust table leaves a requirement out | add the row, with an honest status |
+| `NOT SIGNED: …` | the audit passed, but that file is not in `lock_files` | read it yourself, or add it and sign again |
 | `Shell-helper gate FAILED: the shell runs […]` | a function in a verified module (such as `Core.lean`) is used by the shell and by no proven code, so nothing checks it | move it to the shell: `Text.lean`, `Shell.lean` or a new file |
 | `selftest: FAILED (the shell disagrees with the model)` | the shell's answer differs from the spec's, on the shrunk sequence shown | fix the shell (`Text.lean`, `Shell.lean`). If the sequence says `restarted here`, an answered command was not on disk, or `serve` waits for more input before it answers |
 | `AUDIT PASSED … PROGRAM NOT CHECKED: …` | the proofs hold, but no step looked at that program (every program of a pure app or a library) | ship the program in `bridge/` instead and run its test ([INTEGRATION.md](INTEGRATION.md)); an app from before `bridge/` existed can copy it from a new `mil init` |

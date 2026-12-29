@@ -56,7 +56,8 @@ lake build && python3 test.py
 ```
 The test sends 20,000 random requests to the program you will ship, and the checker judges every reply. It also
 leaves out and mistypes every field of every example, and fails if a function has no examples. `mil audit` builds and
-tests the bridge again, from the audited files. **The program to ship is the one it leaves in
+tests the bridge again, from the audited files and with its own copy of the test. `Check.lean` and `cases.py` decide what
+counts as right, so they are in `lock_files`: finish them before you sign. **The program to ship is the one it leaves in
 `.lake/audited/jobSplit-bridge`** (the app's name with a small first letter).
 
 When you review the bridge, look for these:

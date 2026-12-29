@@ -13,6 +13,10 @@ def lockList (cfg : Config) : List String :=
   ["lean-toolchain", "lakefile.lean", "mil.json"] ++
     (if cfg.audit.isSome then ["lake-manifest.json"] else []) ++ cfg.lockFiles
 
+/-- The locked Lean files that are the spec. The rules by which the bridge's answers are judged (`bridge/Check.lean`)
+can be locked too, but are no part of it. -/
+def specFiles (cfg : Config) : List String := cfg.lockFiles.filter fun f => f.endsWith ".lean" && !f.startsWith "bridge/"
+
 /-- The modules a Lean source imports: its first words are `module`, `prelude` and `import`s with modifiers. -/
 def importsOf (src : String) : List String :=
   let words := ((stripComments src).map fun c => if c.isWhitespace then ' ' else c).splitOn " " |>.filter (· != "")
@@ -37,8 +41,7 @@ partial def lockCovers (cfg : Config) (base : FilePath) (inCopy : Bool := false)
       if m.contains '«' then die s!"spec lock: the spec imports {m}: name modules without «…», so that mil finds their files"
       if seen.contains m || !(← (base / file m).pathExists) then go seen todo
       else go (seen ++ [m]) (importsOf (← IO.FS.readFile (base / file m)) ++ todo)
-  let mods ← go [] (cfg.specModule :: cfg.lockFiles.filterMap fun f =>
-    if f.endsWith ".lean" then some ((f.dropEnd 5).toString.replace "/" ".") else none)
+  let mods ← go [] (cfg.specModule :: (specFiles cfg).map fun f => (f.dropEnd 5).toString.replace "/" ".")
   let outside := mods.filter fun m => m != cfg.specModule && !m.startsWith (cfg.specModule ++ ".")
   unless outside.isEmpty do
     die s!"spec lock: the spec is built from {outside}, outside {cfg.specModule}: the review and the spec's gates would not show them. Move them to {cfg.specModule.replace "." "/"}/"
@@ -97,7 +100,7 @@ def checkLock (cfgPath : FilePath) (expected : Option String := none) (inCopy : 
   let lock ← IO.FS.readFile (base / "spec.lock")
   let body := "\n".intercalate (lock.splitOn "\n" |>.filter (!·.startsWith "#"))
   let spawnArgs : IO.Process.SpawnArgs :=
-    { cmd := "sha256sum", args := #["--check", "--quiet"], cwd := some base, stdin := .piped }
+    { cmd := "sha256sum", args := #["--check", "--quiet", "--strict"], cwd := some base, stdin := .piped }
   let child ← IO.Process.spawn spawnArgs
   let (stdin, child) ← child.takeStdin
   stdin.putStr body; stdin.flush

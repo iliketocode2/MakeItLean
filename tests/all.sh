@@ -3,12 +3,29 @@
 #
 #   tests/all.sh            everything
 #   tests/all.sh --quick    skip the fresh-template run and the real-file tests
+#   tests/all.sh --part P   one of the parts, which do not depend on each other (CI runs them at the same time, each
+#                           in a checkout of its own):
+#                             core         the framework, LeanKV, C and C++ parts, the fast web server (steps 0 to 4c)
+#                             apps         Ledger and Counter, and their real-file tests (5 to 7b)
+#                             fresh        new apps from the templates, versions, apps outside the checkout (8, 8b, 8c, 8e, 9)
+#                             cheats       the cheat suite (8d); cheats:2/4 is the second quarter of it
 #
 # Order: the framework's own gates first (if they are broken, no app result means anything),
 # then the anti-cheating regression, then each app's full audit and real-file tests.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-QUICK=0; [ "${1:-}" = "--quick" ] && QUICK=1
+QUICK=0 PART=all
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --quick) QUICK=1 ;;
+    --part) PART="${2:-}"; shift ;;
+    *) echo "unknown argument $1"; exit 2 ;;
+  esac
+  shift
+done
+[[ "$PART" =~ ^(all|core|apps|fresh|cheats(:[1-9]/[1-9])?)$ ]] || { echo "unknown part $PART"; exit 2; }
+part() { [ "$PART" = all ] || [ "${PART%%:*}" = "$1" ]; }
+cd "$ROOT"
 MIL="$ROOT/cli/.lake/build/bin/mil"
 # The signed-off lock ids of the frozen apps (the sha256 of each spec.lock, from the user's
 # re-sign-off in e848259). The audits check against these, so a rewritten lock fails CI. Changing
@@ -25,6 +42,7 @@ check() {
   else echo "FAILED: $*"; tail -40 "$log"; rm -f "$log"; exit 1; fi
 }
 
+if part core; then
 step "0. Every lakefile require names a tracked path (else a fresh clone does not build)"
 check 'check_requires:' python3 -I "$ROOT/tools/check_requires.py"
 
@@ -42,9 +60,12 @@ step "1b. Guard hooks: frozen files and agent roles (main checkout and a worktre
 check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
 check 'tools_test:' python3 -I "$ROOT/tests/tools/tools_test.py"
 
+fi
+
 step "2. Build the mil CLI"
 check 'Build completed' bash -c "cd '$ROOT/cli' && lake build"
 
+if part core; then
 step "2b. The sandboxes an app's code runs in: a probe finds no way out"
 check 'control:|shut|sandbox:' "$ROOT/tests/sandbox/run.sh"
 
@@ -67,9 +88,13 @@ check 'refused|accepted|native' python3 -I "$ROOT/tests/native/test.py"
 
 step "4c. The fast web server (examples/feed): audit with its goal, and the tool that measures"
 check 'proven|measured|AUDIT' "$MIL" audit --allow-unfrozen "$ROOT/examples/feed/mil.json"
+check 'Build completed' bash -c "cd '$ROOT/examples/feed' && lake build"  # (the audit built only its clean copy)
 check 'as expected|bench' python3 -I "$ROOT/tests/native/bench_test.py"
 check 'as expected|server' python3 -I "$ROOT/tests/native/server_test.py" "$ROOT/examples/feed/.lake/audited/feedd"
 
+fi
+
+if part apps; then
 step "5. Ledger (frozen ledger-v1): mil audit --lock (the signed-off id)"
 check 'spec.lock|gate:|ACCEPTED|audit:|AUDIT' "$MIL" audit --lock "$LEDGER_LOCK_ID" "$ROOT/examples/ledger/mil.json"
 
@@ -90,6 +115,10 @@ if [ $QUICK -eq 0 ]; then
   fi
   check 'V8:|agree|planted_bug: [0-9]|replay:|edge_test:|kill_test:|all passed' "$ROOT/examples/ledger/http/test.sh"
 
+fi
+fi
+
+if [ $QUICK -eq 0 ] && part fresh; then
   step "8. A fresh app from the template: init, judge, tests, freeze, strict audit"
   APP="$ROOT/examples/ztemplatecheck"
   PAPP="$ROOT/bench/ztemplatecheck/zpurecheck"   # deeper than examples/: exercises MIL_ROOT
@@ -137,8 +166,17 @@ PY
   grep -q 'does not cover exactly' /tmp/mil-lock.$$ || { echo "FAILED: wrong lock error"; cat /tmp/mil-lock.$$; exit 1; }
   rm -f /tmp/mil-lock.$$; echo "lock coverage: a dropped spec.lock line is a MISMATCH"
 
+fi
+
+if [ $QUICK -eq 0 ] && part cheats; then
   step "8d. The cheat suite: every known way to a false AUDIT PASSED is rejected (Phase 6 W0)"
-  check 'control:|cheat rejected|cheats:' "$ROOT/tests/cheats/run.sh"
+  shard=${PART#cheats}; shard=${shard#:}; [[ "$shard" =~ / ]] || shard=1/1
+  mapfile -t cheats < <(cd "$ROOT/tests/cheats" && ls -d */ | tr -d / | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n')
+  [ ${#cheats[@]} -gt 0 ] || { echo "FAILED: no cheats in shard $shard"; exit 1; }
+  check 'control:|cheat rejected|cheats:' "$ROOT/tests/cheats/run.sh" "${cheats[@]}"
+fi
+
+if [ $QUICK -eq 0 ] && part fresh; then
 
   step "8e. Usable by others: --lib template, versions, mil upgrade, mil check, mil doctor (Phase 6 W-U)"
   LAPP="$ROOT/bench/ztemplatecheck/zlibcheck"
@@ -220,4 +258,4 @@ PY2
   unset MIL_GIT_URL MIL_GIT_REV GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 fi
 
-printf '\nALL CHECKS PASSED\n'
+[ "$PART" = all ] && printf '\nALL CHECKS PASSED\n' || printf '\nCHECKS PASSED: %s\n' "$PART"
