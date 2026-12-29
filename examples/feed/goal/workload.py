@@ -54,7 +54,8 @@ class Server:
     def memory(self): return sum(int(l.split()[1]) / 1024 for p in self.all() for l in open(f"/proc/{p}/status") if l.startswith("VmHWM"))
     def stop(self):
         for p in self.all(): os.kill(p, 9)
-        self.p.wait()
+        self.p.wait(); end = time.monotonic() + 10
+        while self.all() and time.monotonic() < end: time.sleep(0.001)  # (until then the port can still be taken)
 
 
 def responses(sock, n, left):
