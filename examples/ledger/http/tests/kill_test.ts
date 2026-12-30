@@ -51,8 +51,11 @@ async function gone(pid: number): Promise<void> {
       return;
     }
     try {
-      // a zombie counts as dead
-      if (fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.startsWith('Z')) return;
+      // A zombie counts as dead once its last thread has exited. The ledger runs several threads,
+      // and after SIGKILL the main thread can be a zombie while the others are still exiting and
+      // still hold the log open, so its lock is not yet released.
+      if (fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.startsWith('Z') &&
+          /^Threads:\s*1$/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8'))) return;
     } catch {
       return;
     }
