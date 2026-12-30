@@ -12,7 +12,7 @@ Without `--frozen-too` those apps stay on the old version, so the checkout is mi
 (each build uses its root package's toolchain) but rebuild the shared packages when you switch.
 
 After `--apply`: `tests/all.sh`. Fix what the new Lean breaks; the frozen specs themselves can
-only change through a new spec version. Then update the version named in CLAUDE.md, README.md and
+only change through a new spec version. Then update the version named in CLAUDE.md and
 agents/AGENTS.md (the dry run lists every file that names the old version).
 
 Exit 0 on success, 1 if something stops the bump, 2 on usage errors.
