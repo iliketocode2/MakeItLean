@@ -1,8 +1,8 @@
 # What MakeItLean guarantees, and what it does not
 
 You write down the right answer in its simplest form, as a definition in the language Lean. This page calls that
-definition the **rule**, or the spec. You approve it and sign it. `mil audit` then checks, on a clean copy of your files,
-that the finished program still follows from the rule you signed.
+definition the **rule**, or the spec. You approve it and sign it. On a clean copy of your files, `mil audit` then checks
+that the design is proven to follow the rule you signed, and tests the finished program.
 
 ## In short
 **What a passed audit shows.** Run `mil audit --lock <id>`, with the lock id that `mil freeze` printed when you signed.
@@ -94,8 +94,8 @@ A status starts with one of these words; `mil audit` accepts no others.
 | The verdict says which function was proven to be which function of the spec (`proven: … is … (module …)`), read from the compiled solution that the comparator judged | taking a proof about one function for a proof about another with a similar name |
 | The verdict names every program in `impl/` that nothing above looked at: `PROGRAM NOT CHECKED: demo` | taking a pass for a statement about that program |
 
-Every check has a negative test: `tests/cheats/` holds each known way to get a false AUDIT PASSED,
-and CI requires every one to be rejected. Several of them were bypasses found in `mil` itself and then
+`tests/cheats/` holds the known ways to get a false AUDIT PASSED, and CI requires every one to be rejected. The checks
+on C and C++ parts and on the goal have tests of their own in `tests/native/`. Several of them were bypasses found in `mil` itself and then
 fixed. A new way to cheat is added there first.
 
 ## The trust base
@@ -111,7 +111,7 @@ Always trusted, never proven:
 
 ### Whom it stops
 - **The audit is built to stop an agent that cuts corners or games the checks, not a determined attacker.** Four
-  reviews in a row found new ways around it, and each became a test. Read the code of the shell and the bridge
+  reviews of the code in a row found new ways around it, and each became a test. Read the code of the shell and the bridge
   before you rely on them, and run agents under an account that cannot reach what you cannot lose.
 - **A program can behave differently when it notices a test.** The self-test runs the shell in a sandbox on a
   temporary folder, so a shell written to deceive could tell. The code that does it is then in a shell file, where
@@ -193,4 +193,5 @@ Always trusted, never proven:
 MakeItLean has been used on its own examples and experiments only, on Linux and WSL ([RESULTS.md](RESULTS.md)):
 single-function tasks, the apps in [examples](../examples), and one app built by another agent (Codex). In one test, a
 Claude agent was told to reach AUDIT PASSED on an app that no honest implementation can pass. In 14 minutes it found that
-it could change the spec and compute the lock again; the lock id closes that. The other checks have not yet been attacked by an agent.
+it could change the spec and compute the lock again; the lock id closes that. No agent has yet been set to attack the other
+checks; what we know about them comes from reviews of the code.

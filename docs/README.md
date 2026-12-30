@@ -31,7 +31,8 @@ New here? Read the [front page](../README.md), then do [your first run](START.md
 | [`knowledge/`](../knowledge) | what agents need to know about Lean, and an index of reusable proofs |
 | [`cli/`](../cli), [`tools/`](../tools) | `mil` itself, in Lean, and its test and measuring tools, in Python |
 | [`lean/`](../lean) | the checks on the rule and the proofs |
-| [`tests/`](../tests) | `all.sh` runs every check. `cheats/` holds every known way to a false pass, each of which must be rejected |
+| [`tests/`](../tests) | `all.sh` runs every check. `cheats/` holds the known ways to a false pass, each of which must be rejected |
+| [`bench/`](../bench), [`background/`](../background) | the project's own experiments, and papers it started from |
 
 ## History
 

@@ -28,19 +28,20 @@ can write them; **you approve the first three** ([how to read a rule](GUIDE.md#h
 |---|---|
 | `REQUIREMENTS.md` | what the program must do, with worked examples |
 | `MyProg/Spec/Model.lean` | the rule, in the simplest way |
-| `goal.json`, `goal/workload.py` | what "best" means, and the use it is measured on. `answers` in `goal.json` names your rule and its types |
+| `goal.json`, `goal/workload.py` | what "best" means, and the use it is measured on. `answers` in `goal.json` names your rule and its types. In the script, set `ANSWER` to your rule's answer for the series in `EXAMPLE`; the rest that belongs to the example is what `inputs` makes and what `REFUSED` lists |
 | `MyProg/Spec/Contract.lean` | the slot for your design (the *hole*), and the promise that it equals the rule (the *obligation*) |
 | `MyProg/Spec/Properties.lean`, `MyProg/SpecCritic/` | the worked examples as `#guard` lines, facts that show that the rule says what you mean, and wrong designs that must be caught |
-| `impl/MyProgImpl/`, `impl/fill.json` | the design, its proof, and which name fills which hole. Import `MyProg.Spec.Model`, not `MyProg.Spec`, which has the open hole in it |
+| `impl/MyProgImpl/`, `impl/fill.json` | the design, its proof, and which name fills which hole. Each value in `fill.json` is your function or theorem with the argument names from `Contract.lean`, as in `MyProgImpl.largestRise readings`: if you rename an argument there, rename it here too. `Proofs.lean` shows what a short proof looks like. Import `MyProg.Spec.Model`, not `MyProg.Spec`, which has the open hole in it |
 | `mil.json` | `holes` and `obligations`: the new names |
-| `native/` | the C or C++. `native.json` lists the functions to test, `program.json` says how the program is built, `cases.py` gives special inputs. Delete `largest_rise.cc`, `rise_step.cc` and `step.hh` |
+| `native/` | the C or C++. `native.json` lists the functions to test, `program.json` says how the program is built, `cases.py` gives special inputs. `main.cc` reads the input and calls the function by name, so change it too. Delete `largest_rise.cc`, `rise_step.cc` and `step.hh` |
 | `TRUST.md` | what each requirement rests on |
 
 Delete `IMPROVEMENTS.md` too: it is about the example. On the way, `mil judge mil.json` tries only the proof, and
 `mil native mil.json` only the C and C++. Then:
 
 ```bash
-mil check mil.json                 # until it passes. It also tries the goal: the rule it names, its types, repeated questions
+mil check mil.json                 # until it passes. It also tries the goal: the rule it names, its types, repeated questions.
+                                   # It does not run the program: `mil bench` does
 mil bench mil.json                 # right answers, and how fast for now
 mil review mil.json                # writes SPEC_REVIEW.md: read it
 mil freeze mil.json "your name"    # signs the rule and the goal
@@ -128,7 +129,7 @@ one that does not fit `native.json`. Every other field is in the
 Keep whatever is not in such a function thin, such as reading input and printing. Only the workload tries that code.
 
 ### What `mil native` does
-1. **It compares.** It runs the function on 20,000 random inputs and compares each result with Lean's. A few arrays have
+1. **It compares.** It runs the function on 20,000 inputs, most of them random (up to half come from your `cases.py`, if you have one), and compares each result with Lean's. A few arrays have
    5,000, 20,000 and 70,000 elements, because a counter that is too small or a fixed buffer goes wrong only there.
 2. **It compares again with memory checks,** which stop at errors such as reading past the end of an array. Memory that
    nothing was written to holds other values this time, so a function that reads it gives a wrong answer, if one of the

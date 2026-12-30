@@ -216,7 +216,8 @@ Ctrl-C, the exit code is 130.
 ## How to read the output
 
 ### The three kinds of evidence
-At the end of `mil check`, `mil native`, `mil improve` and `mil audit`, each line says how sure it is:
+`mil check`, `mil native`, `mil improve` and `mil audit` end with lines that say how sure each result is. `measured` comes
+only from `mil audit`; `mil improve` shows two bars instead.
 
 | Short output | Full output | Meaning |
 |---|---|---|

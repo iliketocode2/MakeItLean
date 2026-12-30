@@ -42,8 +42,10 @@ would rather not do that, use the container.
 ## 2. Create the example
 
 ```bash
-cd ~ && mil init --fast --agent claude MyProg myprog && cd myprog
+cd ~ && mil init --fast MyProg myprog && cd myprog
 ```
+
+`MyProg` is the program's name, and `myprog` the new folder.
 
 This makes a folder with a complete small program. It reads series of numbers, such as water levels, and prints for each
 series the largest rise from one reading to a later one. For `5 2 4 9 1 6` the answer is 7, from 2 to 9.
@@ -58,7 +60,8 @@ These are the files to know:
 | `impl/` | **the design:** a faster way in Lean, with the proof that it gives the same answers |
 | `native/` | **the program** in C++, which follows the design |
 
-`--agent claude` also writes instructions for Claude Code; use `--agent codex` for Codex. You need neither for this page.
+For a program that an AI agent will write, add `--agent claude` or `--agent codex`: that also writes instructions for the
+agent. You need neither for this page.
 
 ## 3. Test it and time it
 
@@ -157,13 +160,15 @@ runs `mil`, it gets the full output directly.
 
 ## Next: a rule of your own
 
-Start with a small function that has a clear right answer, and make a new folder for it with `mil init --fast`.
+Start with a small function that has a clear right answer, and make a new folder for it with `mil init --fast --agent claude` (or `--agent codex`).
 
 - **With an AI agent:** start it in the new folder, and describe in a paragraph what the function must do. Its
   instructions tell it to write `REQUIREMENTS.md` first and to wait for your approval. The [guide](GUIDE.md) says what to
   check before you approve.
-- **By hand:** write `REQUIREMENTS.md`, with a few examples that you worked out yourself. Then write the rule in
-  `Spec/Model.lean`, as simply as you can.
+- **By hand:** possible if you can write proofs in Lean. Write `REQUIREMENTS.md`, with a few examples that you worked out
+  yourself, then the rule in `Spec/Model.lean`, as simply as you can. The design also needs a proof:
+  `impl/MyProgImpl/Proofs.lean` is a short example, and [LEAN_IDIOMS.md](../knowledge/LEAN_IDIOMS.md) helps. If you don't
+  know Lean, use an agent.
 
 [Building the fastest program](OPTIMIZE.md) lists every file to change, in order. Before you rely on a result, read
 [what the checks can miss](GUARANTEES.md#known-limits-read-these-before-relying-on-an-app). If something fails, see

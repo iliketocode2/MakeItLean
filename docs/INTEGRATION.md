@@ -212,8 +212,8 @@ because it includes parts of Lean: the template's is about 137 MB, or 39 MB comp
 
 ## What this does and does not give you
 
-You get an answer that meets the approved rule for every allowed input, computed by a function that is proven, inside a
-program that is tested. For C and C++, the function itself is also tested, not proven. You still rely on these:
+You get a function that is proven to meet the approved rule for every allowed input, inside a program that is tested. A
+function in C or C++ is itself tested, not proven. You still rely on these:
 
 - **The rule is what you meant.** Nothing can prove that; your sign-off and the worked examples are the evidence.
 - **The bridge reads the request correctly.** It is tested, not proven.

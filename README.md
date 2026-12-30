@@ -1,12 +1,12 @@
 # MakeItLean
 
-MakeItLean helps an AI coding agent make a small program faster without changing its answers: you approve the correct
-answer in its simplest form, and every faster version is checked against that and timed.
+MakeItLean helps an AI coding agent make a small program faster and checks that its answers stay right: you approve the
+correct answer in its simplest form, and every faster version is checked against that and timed.
 
 ![A recorded run of "mil improve" in a terminal. Eleven steps pass, among them "The design is proven equal to the rule" and "The C++ matches the rule (tested)". Two bars show the processor time per reading in nanoseconds, 219.8 before and 39.34 after, a change of -82.1%. The verdict reads "KEPT idea 2".](docs/images/improve.svg)
 
-*A real run on one laptop, with the example that `mil init --fast` creates. The change is one line of C++. The lines about
-the second tested function are left out here.*
+*A real run on one laptop, with the example that `mil init --fast` creates. The change is one line of C++. The lines
+about a helper function are left out here.*
 
 **Status: a research prototype.** So far it has been used on its own examples only, on Linux and WSL.
 
@@ -39,6 +39,7 @@ flowchart LR
 
 An AI coding agent, such as Claude Code or Codex, usually writes the Lean and the C++. The ideas come from the agent or
 from you. `mil` finds none itself: it tells you whether an idea is still right and whether it helps.
+The example below needs no Lean. For a program of your own, you or your agent must be able to write a proof in Lean.
 
 ## Is it for you?
 
@@ -64,14 +65,14 @@ sudo apt-get install -y bubblewrap python3 git g++
 
 git clone https://github.com/iliketocode2/MakeItLean.git ~/MakeItLean
 cd ~/MakeItLean/cli && lake build                # builds `mil`
-export PATH="$HOME/MakeItLean/cli/.lake/build/bin:$PATH"
+export PATH="$HOME/MakeItLean/cli/.lake/build/bin:$PATH"   # add it to ~/.bashrc to keep it
 mil doctor                                       # checks all of this, and prints a fix for what is missing
 ```
 
 **Try the example,** a small program that finds the largest rise in a series of readings. This needs no AI agent:
 
 ```bash
-cd ~ && mil init --fast --agent claude MyProg myprog && cd myprog
+cd ~ && mil init --fast MyProg myprog && cd myprog   # the program's name, then the new folder
 mil improve mil.json "The plain program"         # took 3 to 5 minutes on one laptop
 ```
 
