@@ -20,6 +20,7 @@ them, measure elapsed time instead, or count all of them.
 """
 import json, os, random, subprocess, sys
 
+EXAMPLE, ANSWER = [1, 5], "4"  # one series and the right answer to it: change the answer when you change the rule
 SHORT, TIMED, READINGS, TOP = 60, 400, 500, 2**32 - 1
 REFUSED = [b"1 x", b"x", b"1  2", b" 1 2", b"1 2 ", b" ", b"-1 2", b"+1 2", b"1.5", b"1,2", b"1\t2", b"1 2\r", b"1\x002", b"4294967296 5",
            b"18446744073709551617 5", b"9" * 40, b"7 " * 5000 + b"4294967296", b"7 " * 5000 + b"x"]
@@ -70,7 +71,7 @@ def check(program, series, answers, given):
 
 def refuse(program, given, what):
     out, said, code, _ = start(program, given)
-    if (out, code, bool(said)) != (b"4\n", 1, True): raise ValueError(f"{what}: wanted the answer 4 to the line before, a message and exit code 1, got {out[:60]!r}, {said[:60]!r} and {code}")
+    if (out, code, bool(said)) != (ANSWER.encode() + b"\n", 1, True): raise ValueError(f"{what}: wanted the answer {ANSWER} to the line before, a message and exit code 1, got {out[:60]!r}, {said[:60]!r} and {code}")
 
 
 def run(program, input_file, answer_file):
@@ -79,9 +80,9 @@ def run(program, input_file, answer_file):
     short, right = series[:SHORT], answers[:SHORT]
     try:
         check(program, short, right, text(short))
-        check(program, short + [[1, 5]], right + ["4"], text(short) + b"1 5")  # the last line may end without a line break
+        check(program, short + [EXAMPLE], right + [ANSWER], text(short + [EXAMPLE])[:-1])  # the last line may end without a line break
         check(program, [], [], b"")
-        for bad in REFUSED: refuse(program, b"1 5\n" + bad + b"\n2 9\n", f"the line {bad if len(bad) < 50 else b'... ' + bad[-20:]!r} must be refused")
+        for bad in REFUSED: refuse(program, text([EXAMPLE]) + bad + b"\n2 9\n", f"the line {bad if len(bad) < 50 else b'... ' + bad[-20:]!r} must be refused")
         used = check(program, series[SHORT:], answers[SHORT:], text(series[SHORT:]))
     except ValueError as e: print(json.dumps({"wrong": 1, "why": str(e)})); return
     print(json.dumps({"wrong": 0, "measures": {

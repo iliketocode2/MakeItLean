@@ -1,8 +1,6 @@
 # MakeItLean — Background Research
 
-Compiled 2026-11-20. Sources: the three papers in `background/`, plus web research into prior work and into Lean 4's practical capabilities. Claims marked **[unverified]** come only from secondary sources.
-
----
+Compiled 2026-11-20. Sources: three papers (two of them are in `background/`), plus web research into prior work and into Lean 4's practical capabilities. Claims marked **[unverified]** come only from secondary sources.
 
 ## 1. The background papers
 
@@ -26,8 +24,10 @@ This is the most relevant paper. It shows the workflow we want, applied to quant
 - **Relevance to us:** tooling options for the proof stage, in particular REPL-driven proof search, and fine-tuning on *our own project's* lemmas if we later want a domain-specialized prover. They also note that Lean version churn is a maintenance cost.
 
 ### 1.3 Axiom Zero: AlphaZero-style RL for verifying Python (Monzora & Rukuni)
+Brian Monzora and Mufaro Rukuni, [*Axiom Zero: AlphaZero-Style Reinforcement Learning for Automated Formal Verification of Python Programs*](https://apartresearch.com/sprints/projects/axiom-zero-alphazerostyle-reinforcement-learning-for-automated-formal-verification-of-python-programs-aqr7), submitted to The Secure Program Synthesis Hackathon, an Apart Research sprint, May 2026. We found no license for the paper, so `background/` does not include it.
+
 - Pipeline: Python AST → IR → obligations from `@requires`/`@ensures` → Lean skeletons → MCTS over 39 tactics. RL training on real theorems has not been done yet.
-- **It is a cautionary example of the spec gap.** In its own end-to-end example:
+- **It is a cautionary example of the spec gap.** In its own worked example:
   - `theorem absolute_POST (x:Int): result > 0` refers to an unbound `result`. The theorem never connects to the implementation.
   - `theorem absolute_PRE (x:Int): x > 0 := by simp` is *false* for arbitrary `x`.
   - The 143 tests run "without Lean 4 installed".
@@ -36,8 +36,6 @@ This is the most relevant paper. It shows the workflow we want, applied to quant
   - Generated theorems must be checked by the real Lean kernel.
   - A spec must *mention the implementation*.
   - A spec must be checked for being provable and meaningful, not only for being well-typed.
-
----
 
 ## 2. Prior work: AI agents writing verified software
 
@@ -90,11 +88,9 @@ This is the most relevant paper. It shows the workflow we want, applied to quant
 - edits to the spec or to definitions;
 - vacuous specs (`requires false`, `ensures true`);
 - editing the base code;
-- exploiting verifier bugs. DeepSeek-Prover exploited a Lean 4.9 `apply?` bug, and crafted `.olean` files fool lean4checker.
+- exploiting verifier bugs. DeepSeek-Prover exploited a Lean 4.9 `apply?` bug, and doctored `.olean` files fool lean4checker.
 
 **The Lean manual itself says to treat unreviewed AI proofs as potentially malicious and to check them with `lake comparator`.**
-
----
 
 ## 3. Lean 4 as an application platform (status at Lean ≈4.36)
 
@@ -132,8 +128,6 @@ This is the most relevant paper. It shows the workflow we want, applied to quant
 
 **Windows:** works, but there are problems with spaces in paths (this repo's path has one), linker issues on large projects, and C FFI needing MSYS2 clang. WSL is the lower-friction option.
 
----
-
 ## 3b. Case study: Lean in the "$12 Server Challenge" (the closest template to MakeItLean)
 
 The challenge: implement one small social-media API on SQLite in any language. It is benchmarked on a 1 vCPU / 2 GB server, and the score is the number of concurrent users held for 5 minutes ([repo](https://github.com/arjaythedev/twelve-dollar-server-challenge)).
@@ -161,8 +155,6 @@ The challenge: implement one small social-media API on SQLite in any language. I
 
 **Takeaway.** Performance does not come from Lean being fast. It comes from **proving invariants that make aggressive shortcuts safe**: skipping the query engine, group commit, direct B-tree reads, C leaves. Correctness is kept by end-to-end theorems plus differential self-tests at every unproved boundary. MakeItLean should make this pattern the default.
 
----
-
 ## 4. Synthesis: lessons for MakeItLean
 
 1. **A proof only guarantees "implementation ⊨ spec".** Most of the risk is in the spec. Validate specs before coding:
@@ -173,7 +165,7 @@ The challenge: implement one small social-media API on SQLite in any language. I
    - human sign-off.
 2. **A frozen, human-approved spec plus an external verifier.** Run `lake comparator` with an axiom whitelist, and ban `sorry`, `native_decide`, custom axioms, and unlisted `partial`/`unsafe`/`implemented_by`. Implementer agents cannot write to spec files.
 3. **Performance guarantees need an explicit cost model in the spec**, as in the DeepMind paper. Proofs bound *modeled* cost (operation counts, allocations, queries, complexity), not wall-clock time. Benchmarks cover wall-clock time.
-4. **Verified core, tested shell.** Use the Cedar pattern for anything Lean does not support well (TLS web, UI, production DBs). The Lean executable model serves as the oracle, and differential testing gates CI.
+4. **Verified core, tested shell.** Use the Cedar pattern for anything Lean does not support well (TLS web, UI, production DBs). The Lean executable model is the oracle, and differential testing gates CI.
 5. **Every module gets a trust manifest** that records whether each property is *proven*, *tested* or *assumed*.
 6. **Separate the roles:** spec author, spec critic, implementer, prover, auditor. Counterexamples and disproofs go back to spec review instead of being "proved around".
 7. **Test first, prove second** (arcsin, Cedar). Cheap testing narrows the search. Proof closes the gaps and generalizes.

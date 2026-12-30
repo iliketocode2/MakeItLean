@@ -152,9 +152,9 @@ def doctor : IO Bool := do
     | none => report "FAIL" "bubblewrap sandbox" "bwrap could not be run"; failed := true
   | _ => report "FAIL" "bubblewrap" "not installed (the comparator's sandbox): sudo apt-get install -y bubblewrap (Linux only; on macOS or Windows use the container, docs/GUIDE.md)"; failed := true
   -- tools the tests use
-  match ← probe "python3" #["-c", "import sys; print('%d.%d' % sys.version_info[:2]); sys.exit(0 if sys.version_info >= (3, 8) else 1)"] with
+  match ← probe "python3" #["-c", "import sys; print('%d.%d' % sys.version_info[:2]); sys.exit(0 if sys.version_info >= (3, 9) else 1)"] with
   | some (0, out) => report "PASS" "python3" out
-  | some (_, out) => report "FAIL" "python3" s!"{out} is too old (3.8 or later)"; failed := true
+  | some (_, out) => report "FAIL" "python3" s!"{out} is too old (3.9 or later)"; failed := true
   | none => report "FAIL" "python3" "not installed (difftest, selftest, guard hooks)"; failed := true
   match ← probe "git" #["--version"] with
   | some (0, out) => report "PASS" "git" out

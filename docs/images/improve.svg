@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="876" height="758" viewBox="0 0 876 758" role="img" aria-labelledby="t d">
+<title id="t">mil improve on a terminal</title>
+<desc id="d">A recorded run of mil improve.</desc>
+<rect x="0.5" y="0.5" width="875" height="757" rx="10" fill="#0d1117" stroke="#6e7681"/>
+<path d="M1 30.5H875" stroke="#30363d"/>
+<circle cx="20" cy="16" r="5.5" fill="#ff5f57"/><circle cx="38" cy="16" r="5.5" fill="#febc2e"/><circle cx="56" cy="16" r="5.5" fill="#28c840"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="14" fill="#e6edf3">
+<text x="30.8" y="56" textLength="92.4" lengthAdjust="spacingAndGlyphs" font-weight="700">mil improve</text>
+<text x="140.0" y="56" textLength="50.4" lengthAdjust="spacingAndGlyphs">myprog</text>
+<text x="207.2" y="56" textLength="134.4" lengthAdjust="spacingAndGlyphs">“Read in blocks”</text>
+<text x="30.8" y="92" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="92" textLength="109.2" lengthAdjust="spacingAndGlyphs">Getting ready</text>
+<text x="795.2" y="92" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#9198a1">0.1 s</text>
+<text x="30.8" y="110" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="110" textLength="193.2" lengthAdjust="spacingAndGlyphs">The rule is well formed</text>
+<text x="795.2" y="110" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#9198a1">0.9 s</text>
+<text x="30.8" y="128" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="128" textLength="235.2" lengthAdjust="spacingAndGlyphs">The rule's own examples hold</text>
+<text x="795.2" y="128" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#9198a1">1.8 s</text>
+<text x="30.8" y="146" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="146" textLength="277.2" lengthAdjust="spacingAndGlyphs">TRUST.md covers every requirement</text>
+<text x="795.2" y="146" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#9198a1">0.0 s</text>
+<text x="30.8" y="164" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="164" textLength="319.2" lengthAdjust="spacingAndGlyphs">The design is proven equal to the rule</text>
+<text x="803.6" y="164" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">18 s</text>
+<text x="30.8" y="182" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="182" textLength="294.0" lengthAdjust="spacingAndGlyphs">The proof rests on nothing unproven</text>
+<text x="803.6" y="182" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">15 s</text>
+<text x="30.8" y="200" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="200" textLength="218.4" lengthAdjust="spacingAndGlyphs">TRUST.md names real proofs</text>
+<text x="803.6" y="200" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">22 s</text>
+<text x="30.8" y="218" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="218" textLength="277.2" lengthAdjust="spacingAndGlyphs">The C++ matches the rule (tested)</text>
+<text x="803.6" y="218" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">74 s</text>
+<text x="30.8" y="236" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="236" textLength="294.0" lengthAdjust="spacingAndGlyphs">The program gives the right answers</text>
+<text x="803.6" y="236" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">21 s</text>
+<text x="30.8" y="254" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="254" textLength="243.6" lengthAdjust="spacingAndGlyphs">Old and new, measured in turn</text>
+<text x="803.6" y="254" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">75 s</text>
+<text x="30.8" y="272" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="47.6" y="272" textLength="268.8" lengthAdjust="spacingAndGlyphs">Measured again, to rule out luck</text>
+<text x="803.6" y="272" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">86 s</text>
+<text x="30.8" y="308" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#56d364" font-weight="700">proven</text>
+<text x="114.8" y="308" textLength="453.6" lengthAdjust="spacingAndGlyphs">MyProg.Spec.Impl.largestRise is MyProgImpl.largestRise</text>
+<text x="30.8" y="326" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#56d4dd" font-weight="700">tested</text>
+<text x="114.8" y="326" textLength="722.4" lengthAdjust="spacingAndGlyphs">largest_rise against MyProg.Spec.largestRise: 20,011 inputs, and 10 longer ones, up to</text>
+<text x="114.8" y="344" textLength="151.2" lengthAdjust="spacingAndGlyphs">1,000,016 elements</text>
+<text x="114.8" y="362" textLength="168.0" lengthAdjust="spacingAndGlyphs">planted bugs noticed</text>
+<text x="299.6" y="362" textLength="168.0" lengthAdjust="spacingAndGlyphs" fill="#e3b341">██████████████████░░</text>
+<text x="484.4" y="362" textLength="67.2" lengthAdjust="spacingAndGlyphs">12 of 13</text>
+<text x="114.8" y="380" textLength="294.0" lengthAdjust="spacingAndGlyphs" fill="#9198a1">not noticed: step.hh:6: `&lt;` to `&lt;=`</text>
+<text x="30.8" y="416" textLength="151.2" lengthAdjust="spacingAndGlyphs" font-weight="700">cpu_ns_per_reading</text>
+<text x="198.8" y="416" textLength="142.8" lengthAdjust="spacingAndGlyphs" fill="#9198a1">(lower is better)</text>
+<text x="47.6" y="434" textLength="50.4" lengthAdjust="spacingAndGlyphs">before</text>
+<text x="114.8" y="434" textLength="403.2" lengthAdjust="spacingAndGlyphs" fill="#9198a1">████████████████████████████████████████████████</text>
+<text x="534.8" y="434" textLength="42.0" lengthAdjust="spacingAndGlyphs">219.8</text>
+<text x="47.6" y="452" textLength="42.0" lengthAdjust="spacingAndGlyphs">after</text>
+<text x="114.8" y="452" textLength="75.6" lengthAdjust="spacingAndGlyphs" fill="#56d364">█████████</text>
+<text x="534.8" y="452" textLength="42.0" lengthAdjust="spacingAndGlyphs">39.34</text>
+<text x="593.6" y="452" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#56d364" font-weight="700">-82.1%</text>
+<text x="47.6" y="470" textLength="369.6" lengthAdjust="spacingAndGlyphs" fill="#9198a1">99% interval of the change: -85.3% to -78.3%</text>
+<text x="30.8" y="506" textLength="814.8" lengthAdjust="spacingAndGlyphs" fill="#56d364">╭───────────────────────────────────────────────────────────────────────────────────────────────╮</text>
+<text x="30.8" y="524" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">│</text>
+<text x="47.6" y="524" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#56d364" font-weight="700">KEPT</text>
+<text x="98.0" y="524" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#56d364" font-weight="700">idea 2</text>
+<text x="837.2" y="524" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">│</text>
+<text x="30.8" y="542" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">│</text>
+<text x="47.6" y="542" textLength="672.0" lengthAdjust="spacingAndGlyphs">Still right, and better in two separate series. This is the version to beat now.</text>
+<text x="837.2" y="542" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">│</text>
+<text x="30.8" y="560" textLength="814.8" lengthAdjust="spacingAndGlyphs" fill="#56d364">╰───────────────────────────────────────────────────────────────────────────────────────────────╯</text>
+<text x="30.8" y="596" textLength="100.8" lengthAdjust="spacingAndGlyphs" font-weight="700">Ideas so far</text>
+<text x="47.6" y="614" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d4dd">•</text>
+<text x="72.8" y="614" textLength="8.4" lengthAdjust="spacingAndGlyphs">1</text>
+<text x="98.0" y="614" textLength="142.8" lengthAdjust="spacingAndGlyphs">The plain program</text>
+<text x="652.4" y="614" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#56d4dd">start</text>
+<text x="47.6" y="632" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#56d364">✓</text>
+<text x="72.8" y="632" textLength="8.4" lengthAdjust="spacingAndGlyphs">2</text>
+<text x="98.0" y="632" textLength="117.6" lengthAdjust="spacingAndGlyphs">Read in blocks</text>
+<text x="652.4" y="632" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#56d364">kept</text>
+<text x="778.4" y="632" textLength="50.4" lengthAdjust="spacingAndGlyphs">-82.1%</text>
+<text x="30.8" y="668" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#e3b341" font-weight="700">!</text>
+<text x="47.6" y="668" textLength="420.0" lengthAdjust="spacingAndGlyphs">WARNING: the goal is not signed off (no spec.lock)</text>
+<text x="30.8" y="686" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#e3b341" font-weight="700">!</text>
+<text x="47.6" y="686" textLength="747.6" lengthAdjust="spacingAndGlyphs">largest_rise: NOTE: MyProg.Spec.largestRise is too slow, or too deep, for arrays of 70000</text>
+<text x="47.6" y="704" textLength="344.4" lengthAdjust="spacingAndGlyphs">elements, so the design must answer those</text>
+<text x="30.8" y="740" textLength="470.4" lengthAdjust="spacingAndGlyphs" fill="#9198a1">Full output: .lake/mil/20261229-232914-97963-improve.log</text>
+</g>
+</svg>
