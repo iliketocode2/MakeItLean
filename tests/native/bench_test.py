@@ -254,6 +254,18 @@ def luck(_):
     return 0.007 < hits / 20000 < 0.013, f"{hits / 20000}"
 
 
+def timed_as_zero(d):
+    """Linux now and then counts no processor time for a short run. That is no result and no failure: run it again."""
+    open(d + "/w.py", "w").close(); goal = {"workload": "w.py", "measure": {"name": "t"}, "limits": []}; real = bench.native.boxed; said = []
+    def runs(*times):
+        left = list(times); bench.native.boxed = lambda *_, **__: (0, json.dumps({"wrong": 0, "measures": {"t": left.pop(0)}}), "")
+        try: return bench.measure(goal, d, d + "/w.py", (1, ["q"], ["a"]), d, "the change")
+        except bench.Failed as e: said.append(str(e)); return None
+        finally: bench.native.boxed = real
+    got = [runs(0, 0.0, 5), runs(3), runs(0, 0, 0, 5), runs(-1, 5)]
+    return got == [5, 3, None, None] and "above 0, but 0" in said[0], f"{got} {said}"
+
+
 CASES = [("a faster program is better", better), ("a slower one is worse", worse), ("wrong answers have no speed", wrong),
          ("data out of order is part of the workload", unordered), ("over a limit", too_big), ("a workload that is not locked", not_locked),
          ("the log: start, dead end, rejected, restore", the_log), ("equal programs", luck),
@@ -272,6 +284,9 @@ def run(case):
 
 
 bad = 0
+if not sys.argv[1:]:  # (alone: it swaps a function that the other cases use)
+    with tempfile.TemporaryDirectory(prefix="mil-bench-test-") as d: ok, out = timed_as_zero(d)
+    print("as expected: a run timed as 0 is run again" if ok else f"FAILED: a run timed as 0: {out}", flush=True); bad += not ok
 with concurrent.futures.ThreadPoolExecutor(3) as ex:
     for name, ok, out in ex.map(run, [c for c in CASES if not sys.argv[1:] or any(a in c[0] for a in sys.argv[1:])]):
         print(f"as expected: {name}" if ok else f"FAILED: {name}:\n{out[-2500:]}", flush=True); bad += not ok

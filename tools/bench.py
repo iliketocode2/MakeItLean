@@ -215,7 +215,7 @@ def prepare(goal, app, rounds, tmp):
     return out
 
 
-def measure(goal, app, binary, batch, tmp, what):
+def measure(goal, app, binary, batch, tmp, what, tries=3):
     seed, lines, answers = batch
     d = tempfile.mkdtemp(dir=tmp)
     shutil.copy2(os.path.join(app, goal["workload"]), os.path.join(d, "workload.py")); shutil.copy2(binary, os.path.join(d, "program"))
@@ -238,7 +238,10 @@ def measure(goal, app, binary, batch, tmp, what):
     need(code == 0 and r is not None, f"{what}: the workload failed (seed {seed}): {'took more than 600 s' if code is None else err[-1500:]}")
     if r.get("wrong") != 0: raise Wrong(f"{what}: WRONG ANSWERS (seed {seed}): {native.short(str(r.get('why', r.get('wrong'))))}\nA wrong program has no speed.")
     m = r["measures"]; n = goal["measure"]["name"]
-    need(isinstance(m.get(n), (int, float)) and m[n] > 0 and math.isfinite(m[n]), f"{what}: the workload reported no {n}")
+    if m.get(n) == 0 and tries > 1:  # on a busy machine Linux now and then counts no processor time for a run of a few milliseconds
+        print(f"NOTE: {what}: this run was timed as 0. Running it again", flush=True)
+        return measure(goal, app, binary, batch, tmp, what, tries - 1)
+    need(isinstance(m.get(n), (int, float)) and m[n] > 0 and math.isfinite(m[n]), f"{what}: the workload reported no {n} above 0, but {m.get(n)!r}")
     for l in goal["limits"]:
         need(isinstance(m.get(l["name"]), (int, float)), f"{what}: the workload reported no {l['name']}")
         if not l.get("min", -math.inf) <= m[l["name"]] <= l.get("max", math.inf): raise Over(f"{what}: over the limit: {l['name']} is {m[l['name']]:.4g} ({json.dumps(l)})")
