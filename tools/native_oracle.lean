@@ -28,11 +28,21 @@ instance {α : Type} [Wire α] : Wire (List α) where
 instance {α : Type} [Wire α] : Wire (Array α) := ⟨fun s => (Wire.read s : Option (List α)).map List.toArray, fun a => Wire.write a.toList⟩
 instance : Wire ByteArray := ⟨fun s => (Wire.read s : Option (List UInt8)).map fun l => ⟨l.toArray⟩, fun a => Wire.write a.data.toList⟩
 
-/-- What a result is made of. A pair, or a pair of pairs, is one row of numbers, as it is for the C function. -/
+/-- What a result is made of. A pair, or a pair of pairs, is one row of numbers, as it is for the C function.
+There is none for a list in a pair: C++ could not say where it ends. -/
 class Row (α : Type) where
   row : α → List String
 
-instance (priority := low) {α : Type} [Wire α] : Row α := ⟨fun a => [Wire.write a]⟩
+instance : Row Nat := ⟨fun a => [Wire.write a]⟩
+instance : Row Int := ⟨fun a => [Wire.write a]⟩
+instance : Row Bool := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt8 := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt16 := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt32 := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt64 := ⟨fun a => [Wire.write a]⟩
+instance : Row Int64 := ⟨fun a => [Wire.write a]⟩
+instance {n : Nat} : Row (Fin n) := ⟨fun a => [Wire.write a]⟩
+instance {n : Nat} : Row (BitVec n) := ⟨fun a => [Wire.write a]⟩
 instance {α β : Type} [Row α] [Row β] : Row (α × β) := ⟨fun p => Row.row p.1 ++ Row.row p.2⟩
 
 /-- Apply a function to the words of a line. -/

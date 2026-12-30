@@ -77,6 +77,30 @@ def three_numbers(app):
     part(app, 1, matches="ZfastImpl.three", args=["u32"] * 4, capacity=[0, 3])
 
 
+def own_copy_of_the_step(app):
+    """Only a helper is shared, and the step itself is where `mil` calls it: the verdict must not hide that."""
+    shares_only_a_helper(app); step_file(app, HELPER[:HELPER.index("static inline void")])
+    edit(app, "native/rise_step.cc", "  step(lowest, best, r);\n", "  if (r < lowest) lowest = r;\n  else if (rise(lowest, r) > best) best = rise(lowest, r);\n")
+
+
+def a_check_that_is_never_reached(app):
+    """Right for every state, but the program never has one with `lowest` and `best` that far up."""
+    edit(app, "native/step.hh", "uint32_t r) {\n", "uint32_t r) {\n  if (best > UINT32_MAX - lowest) {\n    if (r < lowest) lowest = r;\n    return;\n  }\n")
+
+
+def the_design_behind_two_names(app):
+    edit(app, CORE, "/-- The whole design. -/\ndef largestRise :", "def core :")
+    edit(app, CORE, "end ZfastImpl", "def mid (l : List Nat) : Nat := core l\n\ndef largestRise (l : List Nat) : Nat := mid l\n\nend ZfastImpl")
+    edit(app, "impl/ZfastImpl/Proofs.lean", "simp only [ZfastImpl.largestRise, ", "simp only [ZfastImpl.largestRise, mid, core, ")
+    part(app, 1, matches="ZfastImpl.core", args=["u32[]"], returns="u32")
+
+
+def a_list_in_a_pair(app):
+    edit(app, CORE, "/-- What is remembered:", "def push (s : List Nat × Nat) (r : Nat) : List Nat × Nat := (r :: s.1, s.2 + 1)\n\n/-- What is remembered:")
+    edit(app, CORE, "  | r :: later => (later", "  | r :: later => let _ := push ([], 0) 0; (later")
+    part(app, 1, matches="ZfastImpl.push", args=["u32[]", "u32", "u32"], capacity=[1, 2])
+
+
 def wrong_step(app): edit(app, "native/rise_step.cc", "seen[1] = best;", "seen[1] = best > 3000000000u ? 0 : best;")
 
 
@@ -116,7 +140,7 @@ def writes_files(app):
 """)
 
 
-# name, what is changed, what must be said (None: accepted)
+# name, what is changed, what must be said (None or "+": accepted)
 CASES = [
     ("C++ that follows the design", right, None),
     ("wrong only for more than 100,000 readings", wrong_when_long, "is not Zfast.Spec.Impl.largestRise, the design (as it ships)"),
@@ -126,6 +150,10 @@ CASES = [
     ("a step made of max and min", only_max_and_min, None),
     ("a step that is the whole design", the_whole_design, "is the whole design or the rule"),
     ("a step on three numbers", three_numbers, "largest_rise does not use it"),
+    ("a step whose test has its own copy of it", own_copy_of_the_step, "+the rest in rise_step.cc, which largest_rise does not have"),
+    ("a check in the step that the program never reaches", a_check_that_is_never_reached, "if it can never reach them"),
+    ("the whole design behind two names", the_design_behind_two_names, "is the whole design or the rule"),
+    ("a step that gives a list in a pair", a_list_in_a_pair, "a pair with a list in it cannot be a result"),
     ("a step that is wrong", wrong_step, "rise_step is not ZfastImpl.step"),
     ("a function that the design does not use", unused_function, "so it is no step of the design"),
     ("a step on a structure", step_on_a_structure, "takes or gives something else than numbers"),
@@ -145,7 +173,7 @@ def run(case):
             p = subprocess.run([MIL, "native", os.path.join(app, "mil.json")], capture_output=True, text=True, timeout=800)
         except (AssertionError, subprocess.TimeoutExpired) as e: return name, want, repr(e), False
         out = p.stdout + p.stderr
-        ok = p.returncode == 0 and "longer ones (up to 10000" in out and "largest_rise uses it (step.hh, line" in out if want is None else p.returncode != 0 and want in out and "tested, not proven" not in out
+        ok = p.returncode == 0 and "longer ones (up to 10000" in out and "largest_rise uses the code that both share (step.hh, line" in out and (want or "+")[1:] in out if (want or "+")[0] == "+" else p.returncode != 0 and want in out and "tested, not proven" not in out
         return name, want, out, ok and not os.path.exists(os.path.join(app, "native/planted"))
 
 
@@ -162,6 +190,6 @@ with tempfile.TemporaryDirectory(prefix="mil-design-made-") as made:
     if p.returncode: sys.exit("design: FAILED: mil build: " + p.stdout + p.stderr)
     with concurrent.futures.ThreadPoolExecutor(4) as ex:
         for name, want, out, ok in ex.map(run, [c for c in CASES if not only or any(o in c[0] for o in only)]):
-            if ok: print(f"{'accepted' if want is None else 'refused'}: {name}", flush=True)
+            if ok: print(f"{'accepted' if (want or "+")[0] == "+" else 'refused'}: {name}", flush=True)
             else: bad += 1; print(f"FAILED: {name}: wanted {want or 'acceptance'}, got:\n{out[-1500:]}", flush=True)
 sys.exit(f"design: FAILED: {bad} cases" if bad else print("design: all cases as expected"))

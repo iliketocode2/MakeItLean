@@ -10,7 +10,8 @@ their times, which a fast server must notice.
 
 The cost is the processor time that the server and every process it started use while it answers, the kernel's work for
 its sockets included, divided by the number of requests. A process or thread that comes and goes while the requests are
-timed could take its time with it, so a server that starts one then is refused. Work done before `ready` is not in it: `start_ms` limits that.
+timed could take its time with it, so a server that starts one then is refused. Work done before `ready` is not in it: `start_ms` limits that. The memory is
+the sum of the peaks of its processes that are there at the end: one that was gone before the timing is not in it.
 """
 import json, os, random, socket, struct, subprocess, sys, time
 
@@ -64,7 +65,12 @@ class Server:
             except OSError: self.lost = True
         return out
     def cpu(self): return self.total(lambda p: time.clock_gettime((~p << 3) | 2))
-    def memory(self): return self.total(lambda p: sum(int(l.split()[1]) / 1024 for l in open(f"/proc/{p}/status") if l.startswith("VmHWM")))
+    def memory(self):
+        def peak(p):
+            for l in open(f"/proc/{p}/status"):
+                if l.startswith("VmHWM"): return int(l.split()[1]) / 1024
+            raise OSError("it has ended, and nobody waited for it")
+        return self.total(peak)
     def stop(self):
         self.total(lambda p: os.kill(p, 9) or 0)
         self.p.wait(); end = time.monotonic() + 10
@@ -126,7 +132,7 @@ def run(program, input_file, answer_file):
             last, there, before = newest(), s.all(), s.cpu()  # (in this order, and the reverse below: what starts or ends in between is seen)
             why = why or ask(ins[0], answers[0], FIRST, TIMED)
             used += s.cpu() - before; memory = max(memory, s.memory())
-            if s.lost or s.all() != there or newest() != last: why = why or "the server started or ended a process or thread while it was timed, so the time cannot be counted"
+            if s.lost or s.all() != there or newest() != last: why = why or "the server started or ended a process or thread while it was timed, or left one that had ended, so its time and memory cannot be counted"
             start = max(start, s.start_ms)
         finally: s.stop()
         if why: break

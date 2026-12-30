@@ -159,20 +159,26 @@ goes wrong on inputs too long for a slow rule. Two more fields in `native.json` 
 - **`step_of`** makes a part one step of that design. `matches` is a function that the design uses. `mil` compares the two
   like any other part. Then it plants the bugs that this test noticed in the whole part. On every line that both share, one
   of them must make the whole part wrong as well. Otherwise the whole part does not use the step, or not all of it, and
-  `mil native` fails. The verdict names the lines. The whole design, or the rule itself, is not accepted as a step.
+  `mil native` fails. The verdict names the lines, and says how many of the noticed bugs are in shared code. The whole
+  design, or the rule itself, is not accepted as a step.
 
-Put the step in a header that both parts have in their `sources`. The function that `mil` calls goes in a file of its own,
-which `program.json` need not list. A step takes and gives numbers, truth values, pairs and lists. A pair is two arguments,
-and as a result an array of two; `(a, b, c)` is three. If your design works on a structure, write the step on numbers and prove that it gives the
-same, as `merge_ids` does in `examples/feed`. A step must be right for every input, not only for those that the program
-gives it: a condition that nobody signed could hide a mistake. This matters when a step adds, because numbers in Lean have
-no upper end. For `count + 1`, use `uint64_t` in the C++ step, let the function that `mil` calls take `u32`, and return
-`u64[]`: then no input that is tried can run over.
+Put the step in a header that both parts have in their `sources`. The function that `mil` calls goes in a file of its
+own, which `program.json` need not list. That function should only call the step: code that is written there a second
+time is tested, but it is not what the program runs. In the header, put one statement on a line, because `mil` asks
+for one bug per line. A step takes and gives numbers, truth values, pairs and lists. A result with a list in a pair is
+not supported. A pair is two arguments, and as a result an array of two; `(a, b, c)` is three. If your design works on
+a structure, write the step on numbers and prove that it gives the same, as `merge_ids` does in `examples/feed`. A
+step must be right for every input, not only for those that the program gives it: a condition that nobody signed could
+hide a mistake. This matters when a step adds, because numbers in Lean have no upper end. For `count + 1`, use
+`uint64_t` in the C++ step, let the function that `mil` calls take `u32`, and return `u64[]`: then no input that is
+tried can run over. If a step needs a check for something that never happens in the program, such as a division by
+zero, make that check in the function that `mil` calls. In the step, no input of the program could reach it, and `mil`
+would say that the step is not used.
 
 The verdict lists each step as tested, not proven. For a part without these fields it says `not tied to a design` or
-`no step of the design matched`. What this shows has limits. The whole part could use the step only for some
-inputs and do something else for the rest. And whether the finished program calls the tested function shows only in the
-answers to the workload.
+`no step of the design matched`. What this shows has limits. `mil` sees that the design mentions the step, not that
+its result matters there. The whole part could use the step only for some inputs and do something else for the rest.
+And whether the finished program calls the tested function shows only in the answers to the workload.
 
 `native/program.json` says how the whole program is built: its name, sources, flags and libraries.
 

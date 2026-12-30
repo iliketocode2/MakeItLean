@@ -222,6 +222,21 @@ def hidden_helpers(app):
     return code == 1 and "started or ended a process or thread while it was timed" in out, out
 
 
+def memory_that_is_gone(app):
+    """A process that has ended, but that nobody waited for, no longer says how much memory it had."""
+    edit(app, "native/main.cc", "int main(int argc, char **argv) {\n", "#include <sys/wait.h>\n#include <unistd.h>\nint main(int argc, char **argv) {\n")
+    edit(app, "native/main.cc", '    std::puts("ready");\n', """    if (fork() == 0) {
+        std::vector<char> big(300 << 20, 1);
+        _exit(const_cast<volatile char &>(big[12345]) - 1);
+    }
+    siginfo_t ended;
+    if (waitid(P_ALL, 0, &ended, WEXITED | WNOWAIT) != 0) return 1;
+    std::puts("ready");
+""")
+    code, out = bench_py(app, "bench")
+    return code == 1 and "or left one that had ended" in out, out
+
+
 def goal_not_usable(app):
     """What `mil check` and `mil freeze` ask: a goal that names no rule, or the wrong types, is refused; repeats are pointed out."""
     said = [bench_py(app, "goal")]
@@ -242,7 +257,8 @@ def luck(_):
 CASES = [("a faster program is better", better), ("a slower one is worse", worse), ("wrong answers have no speed", wrong),
          ("data out of order is part of the workload", unordered), ("over a limit", too_big), ("a workload that is not locked", not_locked),
          ("the log: start, dead end, rejected, restore", the_log), ("equal programs", luck),
-         ("work done by another process counts", helpers), ("work hidden in children that are gone", hidden_helpers), ("keeping old responses does not pay", remembers), ("a best version that has become wrong", the_best_is_wrong),
+         ("work done by another process counts", helpers), ("work hidden in children that are gone", hidden_helpers), ("memory of a process that has ended", memory_that_is_gone),
+         ("keeping old responses does not pay", remembers), ("a best version that has become wrong", the_best_is_wrong),
          ("an included file is part of the version", included), ("restore loses nothing", restores), ("one bad run", one_bad_run),
          ("the program cannot read the answers", answers_out_of_sight), ("a repair that is wrong is rejected", repair_that_is_wrong),
          ("a goal that cannot be used", goal_not_usable)]

@@ -341,8 +341,9 @@ def by_design(p, app, seed, tmp, kept, left):
     for n in LARGE:
         there = [x for x in kept if n <= longest(x[0]) <= n + 16]
         if not there: continue
-        try: same += compare(there, LARGE_SECONDS)
-        except subprocess.TimeoutExpired: slow(n); return out, same
+        try: ask([l for l, _ in there], LARGE_SECONDS)
+        except (Failed, subprocess.TimeoutExpired): slow(n); return out, same
+        same += compare(there, 2 * LARGE_SECONDS)
     for n in left + [HUGE]:
         more = [" ".join(map(wire, a)) for a in large(rng, p["args"], n)]
         try: got = ask(more, LARGE_SECONDS)
@@ -376,7 +377,7 @@ def oracle(p, app, tmp, box=None):
     def ran(cmd, seconds, **more):
         if box: b = json.loads(box); cmd = ["bwrap", *b[:-3], "--bind", d, d, *b[-3:], *cmd]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=seconds, **more)
-        need("type class\n  Mil.Run" not in r.stdout, f"{p['name']}: {p['matches']} takes or gives something else than numbers, truth values, pairs and lists of them, which C++ cannot be given here. Write that step of the design on numbers, and prove that it gives the same")
+        need("type class\n  Mil.Run" not in r.stdout, f"{p['name']}: {p['matches']} takes or gives something else than numbers, truth values, pairs of these and lists of numbers (a pair with a list in it cannot be a result), which C++ cannot be given here. Write that step of the design on numbers, and prove that it gives the same")
         need(r.returncode == 0, f"{p['name']}: the Lean definition gives no answers:\n{(r.stdout + r.stderr)[-2500:]}")
         return r.stdout
     lake = lambda *cmd, seconds=1500: ran([*([] if box else ["lake", "env"]), *cmd], seconds, cwd=app)
@@ -495,6 +496,7 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
                 bad = disagreement(run, ls, ws, min(patience, HUGE_SECONDS))
                 if bad: raise Differs(f"{n} is not {p['design']}, the design ({how}), on arrays of about {longest(ls[bad[0]])} elements:\n  input:  {short(ls[bad[0]])}\n  the design: {short(ws[bad[0]])}\n  {n}: {short(bad[1])}")
             longer = f", and the design in {p['design']} on {len(ls)} longer ones (up to {max(map(longest, ls))} elements)"
+        elif any(t.endswith("[]") for t in p["args"]): longer = ", the design was too slow for longer ones"
         print(f"{n}: the design in {p['design']} agrees with {p['matches']} on {same} inputs{', and the part agrees with it on ' + str(len(more)) + ' longer ones' if more else ''}", flush=True)
 
     planned, caught, survived, no_bug, bugs = sample(mutants(texts), rng, most), 0, [], 0, []
@@ -511,7 +513,7 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
                 elif v == "agrees": survived.append(m)
                 else: no_bug += 1
     total = caught + len(survived)
-    need(total >= 1, f"{n}: no bug could be planted, so nothing says whether the test would notice one")
+    need(total >= 1, f"{n}: no bug could be planted, so nothing says whether the test would notice one. `++` and `--` are never changed: write `count += 1`")
     if total < 5: print(f"{n}: NOTE: it is so small that only {total} bugs could be planted. Read it")
     for f, line, what, _ in sorted(survived, key=lambda m: m[:2]): print(f"  not noticed: {f}:{line}: {what}")
     print(f"{n}: {caught} of {total} planted bugs noticed ({no_bug} more changed nothing or did not compile)")
@@ -522,11 +524,21 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
     if step:
         use, whole_part = used(tested[p["step_of"]], bugs, tmp), p["step_of"]
         need(use, f"{n}: none of the {caught} bugs that were noticed is in a file that {whole_part} has too. Put the step in a header that both have in their `sources`, and call it from {whole_part}")
-        not_used = [f"{f}:{l}" for (f, l), v in use.items() if not v]
-        need(not not_used, f"{n}: {whole_part} does not use it, or not all of it: bugs in {', '.join(not_used)} make the step wrong, but not {whole_part}. Call the step from {whole_part}; if it does, give {whole_part} `cases` that reach those lines")
+        missed = {k for k, v in use.items() if not v}
+        if missed:  # not every bug was tried: the ones that are left on these lines could show it
+            rest = [m for m in planned[at:] if m[:2] in missed]
+            with concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as ex: rest = [m for m, v in ex.map(one, rest) if v == "differs"]
+            use.update({k: v for k, v in used(tested[whole_part], rest, tmp).items() if v})
+        not_used = ", ".join(f"{f}:{l}" for (f, l), v in use.items() if not v)
+        if not_used:
+            raise Differs(f"{n}: {whole_part} does not use it, or not all of it: bugs in {not_used} make the step wrong, but not {whole_part}. Call the step from {whole_part}. If it does: give {whole_part} `cases` that reach those lines, or, if it can never reach them (a check for what cannot happen there), move them out of the step into {n}")
         where_used = "; ".join(f"{f}, line{'s' if len(ls) > 1 else ''} {', '.join(map(str, ls))}" for f in dict.fromkeys(f for f, _ in use) for ls in [[l for g, l in use if g == f]])
-        print(f"{n}: {whole_part} uses it: bugs in {where_used} make both wrong")
-        return f"tested, not proven: {n} is {p['matches']}, a step of the design in {p['design']} (module {where}): {len(lines)} inputs{size}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), and {whole_part} uses it ({where_used}), seed {seed}"
+        shared = sum(m[0] in tested[whole_part]["texts"] for m in bugs)
+        rest = ", ".join(dict.fromkeys(m[0] for m in sorted(bugs, key=lambda m: m[:2]) if m[0] not in tested[whole_part]["texts"]))
+        where_used += f", with {shared} of the {caught} noticed bugs" + (f"; the rest in {rest}, which {whole_part} does not have" if rest else "")
+        print(f"{n}: {whole_part} uses the code that both share ({where_used})")
+        if 2 * shared < caught: print(f"{n}: NOTE: most of what was tested is not in {whole_part}. {rest} should only call the step. Read it")
+        return f"tested, not proven: {n} is {p['matches']}, a step of the design in {p['design']} (module {where}): {len(lines)} inputs{size}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), and {whole_part} uses the code that both share ({where_used}), seed {seed}"
     if "design" not in p and holes(app): only += ", not tied to a design"
     elif "design" in p and not p.get("steps"): only += ", no step of the design matched"
     return f"tested, not proven: {n} is {p['matches']} (module {where}{'' if frozen else ', not frozen'}): {len(lines)} inputs{size}{only}{longer}, {caught} of {total} planted bugs noticed (at least {p['min_score']:.0%} asked for), seed {seed}"

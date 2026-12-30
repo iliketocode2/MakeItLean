@@ -4,7 +4,6 @@ The definitions are LeanKV's (examples/kvstore, which must be built)."""
 import concurrent.futures, json, os, subprocess, sys, tempfile
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-CRC = open(os.path.join(ROOT, "examples/kvstore/native/crc32c.c")).read()
 BYTEWISE = """static uint32_t step(uint32_t c, uint8_t b) { c ^= b; for (int k = 0; k < 8; k++) c = c & 1 ? (c >> 1) ^ 0x82F63B78u : c >> 1; return c; }
 uint32_t part(const uint8_t *p, size_t n) { uint32_t c = ~0u; %s for (size_t i = 0; i < n; i++) c = step(c, p[i]); %s return ~c; }
 """
@@ -46,7 +45,7 @@ CASES = [
     ("a very small right part", {**crc, "matches": "LeanKV.Spec.stuffByte", "args": ["u8"], "returns": "u8[]", "capacity": [0, 2]},
      "size_t part(uint8_t b, uint8_t *out, size_t cap) { *out = b; if (b == 199) out[1] = 0; return b == 199 ? 2 : 1; }\n", None),
     ("reads memory that nothing was written to", crc, BYTEWISE % ("uint8_t t[64]; if (n > 0 && n < 20) t[n] = 1; if (t[40] == 0xFE) c = 0;", ""), "is not LeanKV.Spec.crc32c"),
-    ("inputs that would not show a bug", {**crc, "min_score": 1}, CRC.replace("crc32c(", "part("), "of the planted bugs noticed, below 1"),
+    ("inputs that would not show a bug", {**crc, "min_score": 1}, BYTEWISE % ("\n  if (n > 1000000000) return 1;\n", ""), "of the planted bugs noticed, below 1"),
     # realistic mistakes that only a long array, or the same place used again, brings out
     ("a 16-bit count", prefix, "uint64_t part(const uint8_t *a, size_t n, const uint8_t *b, size_t m) { uint16_t i = 0; while (i < n && i < m && a[i] == b[i]) i++; return i; }\n", "is not LeanKV"),
     ("a fixed buffer of 4096", crc, "#include <string.h>\n" + BYTEWISE.replace("uint32_t part(", "static uint8_t t[4096];\nuint32_t part(") % ("memcpy(t, p, n);", ""), "is not LeanKV.Spec.crc32c (as it ships)"),

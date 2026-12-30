@@ -9,7 +9,7 @@ What each requirement rests on. The design is proven in Lean. The C++ is tested 
 | R1, R2 | The design gives the answer of the rule | Proven for the design | `impl_largestRise_ok` (filled by `AppNameImpl.largestRise_ok`) |
 | R1, R2 | The rule says what we mean: nothing rises further, and the answer occurs | Proven about the rule | `largestRise_le`, `largestRise_occurs` |
 | R1, R2 | The C++ function gives the same answers | Tested | `mil native`: `largest_rise` against `AppName.Spec.largestRise`, random series, memory checks, planted bugs; up to a million readings against the proven design |
-| R1, R2 | The C++ follows the design | Tested | `mil native`: `rise_step` against `AppNameImpl.step`, and `largest_rise` uses it |
+| R1, R2 | The C++ follows the design | Tested | `mil native`: `rise_step` against `AppNameImpl.step`, and `largest_rise` uses `step.hh` |
 | R3 | Reading lines, printing answers, refusing other input | Tested | `goal/workload.py` compares every answer with `AppName.Spec.largestRise` and tries 18 kinds of input that must be refused |
 | R4 | Processor time and memory | Measured | `mil bench`; history in `IMPROVEMENTS.md` |
 
