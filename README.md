@@ -94,6 +94,8 @@ mil upgrade [--apply] <app>/mil.json        move an app to this framework versio
 mil native | bench <app>/mil.json           test the C and C++ parts; compare speed with the best version
 mil improve <app>/mil.json "<idea>"         test, measure, keep or reject, and log a change (--correct: a repair)
 mil doctor | --version
+mil --short | --verbose <command> …         on a terminal, `mil` shows the steps, the graphics and the verdict, and
+                                            saves the full output in .lake/mil/. A script gets the full output
 mil comparator [--paranoid] <impl_dir> <config.json>
 ```
 

@@ -194,16 +194,20 @@ def init (name dir : String) (template : String := "app") (agent : Option String
   if let some s := cfg.audit.bind (·.substrate) then
     IO.FS.writeFile (oraclePath cfg dir) (oracleSource cfg s)
   let how := if inside then "framework by relative path" else s!"framework from {url} at {rev.take 12}"
-  IO.println s!"created {dir} (spec package; implementation in {dir}/impl; {how}). Next: write REQUIREMENTS.md (Stage 0)."
-  let config := if dir.contains ' ' then s!"\"{dir}/mil.json\"" else s!"{dir}/mil.json"
-  if template == "fast" then IO.println s!"Try the example first, before you change anything:
-  mil improve {config} \"The plain program\"        # test it, measure it: the version to beat
-Then add `std::ios::sync_with_stdio(false);` as the first line of main() in {dir}/native/main.cc, and
-  mil improve {config} \"Read in blocks\"           # is it still right, and is it faster?
-How to put your own rule in its place: {root}/docs/OPTIMIZE.md"
+  IO.println s!"created {dir} (spec package; implementation in {dir}/impl; {how})"
   if let some a := agent then
     if inside then IO.println "--agent: inside the checkout the repository's own AGENTS.md and .claude/ apply; nothing written"
     else agentSetup a root absDir
+  let quoted (s : String) := if s.contains ' ' then s!"\"{s}\"" else s
+  -- one next step, and it comes last
+  if template == "fast" then IO.println s!"
+Next: try the example, before you change anything.
+  cd {quoted dir}
+  mil improve mil.json \"The plain program\"        # test it, measure it: the version to beat
+Then add `std::ios::sync_with_stdio(false);` as the first line of main() in native/main.cc, and
+  mil improve mil.json \"Read in blocks\"           # is it still right, and is it faster?
+After that, your own rule: {root}/docs/OPTIMIZE.md"
+  else IO.println s!"\nNext: write {dir}/REQUIREMENTS.md, what the program must do. The stages after it: {root}/docs/GUIDE.md"
 
 /-- `mil init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir>`, flags in any order. -/
 partial def initArgs (args : List String) (template : String := "app") (agent : Option String := none) : IO Unit :=

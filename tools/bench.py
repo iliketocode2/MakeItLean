@@ -280,8 +280,8 @@ def compare(goal, app, old, new, tmp):
     logs, olds, news = [], [], []
     for b in batches[:1]:  # (a first round that is not counted: caches, page tables, processor speed)
         measure_old(goal, app, old, b, tmp); measure_new(goal, app, new, b, tmp)
-    for b in batches:
-        r = {}
+    for k, b in enumerate(batches):
+        native.progress("at", k, len(batches), "rounds"); r = {}
         for k in random.sample("on", 2):
             r[k] = measure_old(goal, app, old, b, tmp) if k == "o" else measure_new(goal, app, new, b, tmp)
         olds.append(r["o"]); news.append(r["n"])
@@ -359,7 +359,7 @@ def machine(goal):
 def main():
     a = argparse.ArgumentParser(); a.add_argument("mode", choices=["bench", "improve", "restore", "audit", "goal"]); a.add_argument("app")
     a.add_argument("--idea"); a.add_argument("--against"); a.add_argument("--out"); a.add_argument("--correct", action="store_true"); a = a.parse_args()
-    app = os.path.abspath(a.app)
+    app = os.path.abspath(a.app); sys.stdout.reconfigure(line_buffering=True)
     try:
         with tempfile.TemporaryDirectory(prefix="mil-bench-") as tmp:
             if a.mode == "restore":
@@ -384,12 +384,14 @@ def main():
                 if version(app) in [x[5] for x in rows(app)] and best(app) and version(best(app)) != v:
                     print(f"NOTE: exactly this version was tried before: see {LOG}")
                 if os.path.isfile(os.path.join(app, "native", "native.json")):
-                    p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "native.py"), "--app", app, os.path.join(app, "native", "native.json")], capture_output=True, text=True)
-                    print(p.stdout, end="", flush=True)
-                    if p.returncode not in (0, 3): raise Failed("the change could not be tested, so nothing was logged: " + p.stderr.strip())
-                    if p.returncode == 3:
-                        reject(p.stderr.strip(), " before measuring")
+                    with tempfile.TemporaryFile("w+") as err:
+                        p = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "native.py"), "--app", app, os.path.join(app, "native", "native.json")], stdout=subprocess.PIPE, stderr=err, text=True)
+                        for l in p.stdout: print(l, end="", flush=True)
+                        p.wait(); err.seek(0); why = err.read().strip()
+                    if p.returncode not in (0, 3): raise Failed("the change could not be tested, so nothing was logged: " + why)
+                    if p.returncode == 3: reject(why, " before measuring")
                     v = version(app)  # (native.py may have written mil_native.h)
+            native.progress("step", "answers")
             new = compile_program(app, tmp, "the change")
             against = os.path.abspath(a.against) if a.against else best(app)
             if against is None:
@@ -417,10 +419,10 @@ def main():
                     accept("start" if broken else "correction", f"{text}; {broken}" if broken else text); return
             old = compile_program(against, tmp, "the version so far")
             try:
-                r = compare(goal, app, old, new, tmp); what, text = verdict(goal, r)
+                native.progress("step", "measure"); r = compare(goal, app, old, new, tmp); what, text = verdict(goal, r)
                 if a.mode == "improve" and what == "better":
                     print(f"{text}. Measuring again, to rule out luck", flush=True)
-                    what, text = verdict(goal, compare(goal, app, old, new, tmp))
+                    native.progress("step", "again"); what, text = verdict(goal, compare(goal, app, old, new, tmp))
                     if what != "better": what = "unclear"; text = "the first series won, the second did not: " + text
             except (Wrong, Over) as e:
                 if a.mode == "improve" and str(e).startswith("the change: "): reject(e)

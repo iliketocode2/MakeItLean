@@ -94,6 +94,9 @@ sign-off, with one exception (the first point). An honest app may still need a c
   these fields are tested as before, and if the contract has a hole, the verdict says `not tied to a design`.
 - `mil native` also plants bugs that reverse a comparison, or swap `min` and `max`. Scores can change a little.
 - The example's workload (`examples/feed/goal/workload.py`) refuses a server that leaves a process that has ended.
+- New: on a terminal, `mil improve`, `bench`, `native`, `check`, `judge`, `audit` and `doctor` show the steps, graphics and
+  the verdict, and save the full output in `.lake/mil/`. Pipes, CI and agents get the full output, as before.
+  `mil --verbose <command>` or `MIL_OUTPUT=full` gives it on a terminal too. `NO_COLOR` is respected.
 - New: `mil init --fast`, a small working example of a fast program.
 - New: `mil build`. A dependency may use `lakefile.toml`.
 - **The bridge is tested by `mil`'s own test.** `bridge/lakefile.lean` must be the one `mil init` writes. The verdict says

@@ -228,6 +228,11 @@ def disagreement(run, lines, want, timeout):
     return None
 
 
+def progress(*what):
+    """For `tools/show.py`, which asks for it: which step this is, or how far it is."""
+    if os.environ.get("MIL_PROGRESS"): print("@mil", *what, flush=True)
+
+
 def short(s, most=200): return s if len(s) <= most else f"{s[:most - 60]}… ({len(s)} characters)"
 
 
@@ -458,6 +463,7 @@ def sample(all_mutants, rng, most):
 def test_part(p, here, app, seed, most, patience, tmp, tested):
     n, rng, step = p["name"], random.Random(seed), "step_of" in p
     texts = {s: open(os.path.join(here, s), encoding="utf-8").read() for s in p["sources"]}
+    progress("at", 0, 0, f"{n}: asking Lean")
     kept, asked, where, left = answers(p, here, app, seed, tmp)
     files, frozen = locked(app)
     need(step or where.replace(".", "/") + ".lean" in files, f"{n}: {p['matches']} is defined in {where}, which the sign-off does not cover. A part must match the frozen spec")
@@ -480,6 +486,7 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
         return "agrees", "", code
 
     original, start, whole = None, time.monotonic(), os.path.join(tmp, "whole"); shutil.rmtree(whole, ignore_errors=True); os.mkdir(whole)
+    progress("at", 0, 0, f"{n}: comparing")
     verdict, why, original = judge(texts, whole, None)
     limit = max(3, 3 * (time.monotonic() - start))  # a planted bug may make it loop for ever
     if verdict == "does not compile": raise Failed(f"{n}: does not compile:\n{why[:3000]}")
@@ -507,6 +514,7 @@ def test_part(p, here, app, seed, most, patience, tmp, tested):
     with concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as ex:
         at = 0
         while at < len(planned) and caught + len(survived) < most:
+            progress("at", min(at, most), min(len(planned), most), f"bugs planted in {n}")
             batch = planned[at:at + min(16, most - caught - len(survived))]; at += len(batch)
             for m, v in ex.map(one, batch):
                 if v == "differs": caught += 1; bugs.append(m)
@@ -564,6 +572,7 @@ def main():
     a = argparse.ArgumentParser(); a.add_argument("config"); a.add_argument("--seed", type=int, default=None)
     a.add_argument("--part"); a.add_argument("--max-mutants", type=int, default=60)
     a.add_argument("--timeout", type=int, default=600); a.add_argument("--app"); a.add_argument("--audit", action="store_true"); a = a.parse_args()
+    sys.stdout.reconfigure(line_buffering=True); progress("step", "native")
     seed = a.seed if a.seed is not None else random.SystemRandom().randrange(10**9)
     try:
         here, parts = load(a.config); app = os.path.abspath(a.app) if a.app else os.path.dirname(here)

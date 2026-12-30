@@ -27,6 +27,10 @@ slowly. Add `std::ios::sync_with_stdio(false);` as the first line of `main()` in
 `mil improve mil.json "Read in blocks"`: on one laptop, the cost per reading fell by about 85%. Then break
 `native/step.hh` on purpose and see it rejected.
 
+On a terminal you see the steps, the graphics and the verdict. The last line names the file with the full output, and
+`mil --verbose improve …` shows all of it at once. The exit code is 0 when the version is
+kept, and 1 when it is not.
+
 To put your own rule in its place, change these files in this order. Your agent can do it; you approve the first three.
 On the way, `mil judge mil.json` tries only the proof, and `mil native mil.json` only the C++.
 
