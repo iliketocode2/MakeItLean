@@ -28,6 +28,23 @@ instance {α : Type} [Wire α] : Wire (List α) where
 instance {α : Type} [Wire α] : Wire (Array α) := ⟨fun s => (Wire.read s : Option (List α)).map List.toArray, fun a => Wire.write a.toList⟩
 instance : Wire ByteArray := ⟨fun s => (Wire.read s : Option (List UInt8)).map fun l => ⟨l.toArray⟩, fun a => Wire.write a.data.toList⟩
 
+/-- What a result is made of. A pair, or a pair of pairs, is one row of numbers, as it is for the C function.
+There is none for a list in a pair: C++ could not say where it ends. -/
+class Row (α : Type) where
+  row : α → List String
+
+instance : Row Nat := ⟨fun a => [Wire.write a]⟩
+instance : Row Int := ⟨fun a => [Wire.write a]⟩
+instance : Row Bool := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt8 := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt16 := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt32 := ⟨fun a => [Wire.write a]⟩
+instance : Row UInt64 := ⟨fun a => [Wire.write a]⟩
+instance : Row Int64 := ⟨fun a => [Wire.write a]⟩
+instance {n : Nat} : Row (Fin n) := ⟨fun a => [Wire.write a]⟩
+instance {n : Nat} : Row (BitVec n) := ⟨fun a => [Wire.write a]⟩
+instance {α β : Type} [Row α] [Row β] : Row (α × β) := ⟨fun p => Row.row p.1 ++ Row.row p.2⟩
+
 /-- Apply a function to the words of a line. -/
 class Run (α : Type) where
   run : α → List String → Option String
@@ -37,6 +54,10 @@ instance {α β : Type} [Wire α] [Run β] : Run (α → β) where
   run f
     | w :: ws => (Wire.read w).bind fun a => Run.run (f a) ws
     | [] => none
+
+instance {α β : Type} [Row α] [Row β] : Run (α × β) :=
+  ⟨fun p ws => if ws.isEmpty then some ("[" ++ ",".intercalate (Row.row p) ++ "]") else none⟩
+instance (priority := high) {α β γ : Type} [Run (α → β → γ)] : Run (α × β → γ) := ⟨fun f => Run.run fun a b => f (a, b)⟩
 
 end Mil
 

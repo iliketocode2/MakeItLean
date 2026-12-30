@@ -11,3 +11,4 @@ Written by `mil improve`. Read it before you try something: an idea marked "dead
 | 4 | 2026-12-28 | Send the responses to all requests that one read brought together, in one system call | kept | cpu_us_per_request 9.163 to 5.837: -36.3% (99% interval -53.6% to -12.6%) | f6370ac9c79f |
 | 5 | 2026-12-28 | Sort the follow table by user when the server starts, instead of reading all of it for every request | kept | cpu_us_per_request 5.75 to 3.604: -37.3% (99% interval -53.9% to -14.8%) | 44685f493ea9 |
 | 6 | 2026-12-28 | Read requests in place and write responses straight into the output: no temporary strings | inconclusive | cpu_us_per_request 3.48 to 3.067: -11.9% (99% interval -23.5% to +1.5%): the noise is larger than the gain | 5d657d95a357 |
+| 7 | 2026-12-29 | The merge step in a header of its own, so that it can be compared with the design. The two versions are equally fast, within the noise | correction | cpu_us_per_request 4.626 | 50bf5a534511 |

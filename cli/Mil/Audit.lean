@@ -453,11 +453,29 @@ def uncheckedPrograms (cfg : Config) (base : FilePath) : IO String := do
   | [] => return ""
   | l => return s!" -- PROGRAM NOT CHECKED: {", ".intercalate (l.map (·.2.2))}. Nothing above shows that it calls the verified code or prints what that returns; test the program itself"
 
+/-- What `tools/native.py` needs for a part with a `design`: the solution, built, and a sandbox in which the implementation
+can be read and nothing written, as an environment variable (`mil improve` hands it on through `tools/bench.py`). -/
+def designBox (cfgPath : FilePath) (build : Bool) : IO (Array (String × Option String)) := do
+  let base ← IO.FS.realPath (cfgPath.parent.getD ".")
+  let parts := base / "native" / "native.json"
+  unless (← cfgPath.pathExists) && (← parts.pathExists) && ((← IO.FS.readFile parts).splitOn "\"design\"").length > 1 do
+    return #[("MIL_DESIGN_BOX", none)]
+  let cfg ← loadConfig cfgPath
+  if build then
+    buildDeps cfg base
+    solution cfgPath
+    implLake cfg base #["build", cfg.solutionModule]
+  let specPath := (← capture "lake" #["env", "printenv", "LEAN_PATH"] base).trimAscii.toString
+  let implLib := base / cfg.implDir / ".lake" / "build" / "lib" / "lean"
+  let box ← sandboxArgs (← toolchain base) ((← pathPackages base) ++ [base]) [] base [("LEAN_PATH", s!"{specPath}:{implLib}")]
+  return #[("MIL_DESIGN_BOX", some (toJson box).compress)]
+
 /-- `mil native`: test the parts of an app in C or C++ (`native/native.json`) against the definitions of the
 frozen spec they must match (`tools/native.py`). Tested on random inputs and planted bugs, never proven.
 Returns the lines for the verdict. -/
-def nativeParts (parts app : FilePath) (inAudit : Bool) : IO (List String) := do
-  let out ← IO.Process.spawn { cmd := "python3", stdout := .piped, args :=
+def nativeParts (parts app : FilePath) (inAudit : Bool) (build : Bool := false) : IO (List String) := do
+  let env ← designBox (app / "mil.json") build
+  let out ← IO.Process.spawn { cmd := "python3", stdout := .piped, env := env, args :=
     #["-I", ((← milHome) / "tools" / "native.py").toString, "--app", app.toString] ++
     (if inAudit then #["--audit"] else #[]) ++ #[parts.toString] }
   let mut lines := []
@@ -475,7 +493,7 @@ def nativeCmd (path : FilePath) : IO Unit := do
   let (parts, app) := if path.fileName == some "native.json" then (path, dir / "..") else (dir / "native" / "native.json", dir)
   unless ← parts.pathExists do die s!"{parts} does not exist: this app has no parts in another language (docs/OPTIMIZE.md)"
   run "lake" #["build"] app
-  for l in ← nativeParts parts app false do IO.println l
+  for l in ← nativeParts parts app false (build := true) do IO.println l
 
 /-- The same as a step of `mil check` and `mil audit`, for an app that has such parts. -/
 def nativeStep (base : FilePath) (inAudit : Bool) : IO (List String) := do
@@ -485,7 +503,8 @@ def nativeStep (base : FilePath) (inAudit : Bool) : IO (List String) := do
 
 /-- `tools/bench.py`: the program in `native/program.json`, measured by the goal the user signed. -/
 def benchTool (mode : String) (app : FilePath) (args : Array String := #[]) : IO Unit := do
-  let child ← IO.Process.spawn { cmd := "python3", args := #["-I", ((← milHome) / "tools" / "bench.py").toString, mode, app.toString] ++ args }
+  let env ← designBox (app / "mil.json") false
+  let child ← IO.Process.spawn { cmd := "python3", env := env, args := #["-I", ((← milHome) / "tools" / "bench.py").toString, mode, app.toString] ++ args }
   let rc ← child.wait
   unless rc == 0 do IO.Process.exit rc.toUInt8  -- (it has said why: an idea that did not help is no failure of `mil`)
 

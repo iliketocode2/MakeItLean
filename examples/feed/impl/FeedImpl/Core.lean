@@ -22,23 +22,26 @@ def byAuthor (ps : List Post) (a : Nat) : List Post := ps.reverse.filter (·.aut
 def recent (ps : List Post) (before a : Nat) : List Post :=
   ((byAuthor ps a).dropWhile (fun p => before ≤ p.time)).take pageSize
 
-/-- Merge two lists with falling numbers into one, keeping a post that is in both once. -/
-def merge : List Post → List Post → List Post
+/-- Merge two lists of post numbers, both falling, into one, keeping a number that is in both once. -/
+def merge : List Nat → List Nat → List Nat
   | [], bs => bs
   | as, [] => as
   | a :: as, b :: bs =>
-    if a.id = b.id then a :: merge as bs
-    else if b.id < a.id then a :: merge as (b :: bs)
+    if a = b then a :: merge as bs
+    else if b < a then a :: merge as (b :: bs)
     else b :: merge (a :: as) bs
 termination_by as bs => as.length + bs.length
 
-/-- The shortcut: merge the followed authors' parts, never keeping more than a page. -/
-def fast (ps : List Post) (follows : List Nat) (before : Nat) : List Post :=
-  follows.foldr (fun a acc => (merge (recent ps before a) acc).take pageSize) []
+/-- One step of the shortcut: never keep more than a page. `native/merge.hh` is this step in C++. -/
+def mergePage (as bs : List Nat) : List Nat := (merge as bs).take pageSize
+
+/-- The shortcut: merge the followed authors' parts, one after another. -/
+def fast (ps : List Post) (follows : List Nat) (before : Nat) : List Nat :=
+  follows.foldr (fun a acc => mergePage ((recent ps before a).map (·.id)) acc) []
 
 /-- The whole design: the shortcut when its fact holds, the definition itself when it does not. -/
 def feed (authors times follows : List Nat) (before : Nat) : List Nat :=
   let ps := posts authors times
-  if inOrder ps then (fast ps follows before).map (·.id) else Feed.Spec.feed authors times follows before
+  if inOrder ps then fast ps follows before else Feed.Spec.feed authors times follows before
 
 end FeedImpl

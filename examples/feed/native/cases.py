@@ -18,3 +18,9 @@ def followed_once(rng):
     froms, tos = ([rng.randrange(users) for _ in range(rows)] for _ in range(2))
     if rng.random() < 0.5: froms.sort()
     return [froms, tos[:rng.choice([rows, rows, rows, rows // 2])], rng.randrange(users + 1)]
+
+
+def merge_once(rng):
+    """Two lists of numbers that fall, some in both, as the index and the page so far are."""
+    top = rng.choice([5, 30, 100, 2**32 - 1])
+    return [sorted({rng.randint(0, top) for _ in range(rng.choice([0, 1, 5, 19, 20, 21, 40]))}, reverse=True) for _ in range(2)]

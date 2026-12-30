@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, apps, fresh, fast, "cheats:1/4", "cheats:2/4", "cheats:3/4", "cheats:4/4"]
+        part: [core, apps, fresh, fast, design, "cheats:1/4", "cheats:2/4", "cheats:3/4", "cheats:4/4"]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

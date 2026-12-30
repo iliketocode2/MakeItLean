@@ -4,15 +4,38 @@
       "name": "feed_once",
       "matches": "Feed.Spec.feed",
       "module": "Feed.Spec.Model",
+      "design": "Feed.Spec.Impl.feed",
       "sources": [
         "feed.cc",
-        "feed.hh"
+        "feed.hh",
+        "merge.hh"
       ],
       "args": [
         "u32[]",
         "u32[]",
         "u32[]",
         "u32"
+      ],
+      "returns": "u32[]",
+      "capacity": [
+        0,
+        20
+      ],
+      "cases": "cases.py"
+    },
+    {
+      "name": "merge_once",
+      "matches": "FeedImpl.mergePage",
+      "module": "FeedImpl.Core",
+      "step_of": "feed_once",
+      "sources": [
+        "merge_once.cc",
+        "merge.hh",
+        "feed.hh"
+      ],
+      "args": [
+        "u32[]",
+        "u32[]"
       ],
       "returns": "u32[]",
       "capacity": [

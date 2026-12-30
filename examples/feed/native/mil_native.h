@@ -13,6 +13,8 @@ size_t feed_once(const uint32_t *, size_t, const uint32_t *, size_t, const uint3
 size_t followed_once(const uint32_t *, size_t, const uint32_t *, size_t, uint32_t, uint32_t *, size_t);
 /* Feed.Spec.render */
 size_t render(const uint32_t *, size_t, uint8_t *, size_t);
+/* FeedImpl.mergePage */
+size_t merge_once(const uint32_t *, size_t, const uint32_t *, size_t, uint32_t *, size_t);
 #ifdef __cplusplus
 }
 #endif

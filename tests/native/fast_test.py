@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="mil-fast-test-") as tmp:
     answers = [str(rise(json.loads(l))) for l in lines]
     def build(k):
         d = os.path.join(tmp, str(k)); os.makedirs(d)
-        for f, s in (("main.cc", CASES[k][1]), ("part.cc", CASES[k][2]), ("mil_native.h", open(os.path.join(native, "mil_native.h")).read())): open(os.path.join(d, f), "w").write(s)
+        for f, s in (("main.cc", CASES[k][1]), ("part.cc", CASES[k][2]), *((h, open(os.path.join(native, h)).read()) for h in ("mil_native.h", "step.hh"))): open(os.path.join(d, f), "w").write(s)
         subprocess.run(["g++", "-O2", "-std=c++20", "main.cc", "part.cc", "-o", "program"], cwd=d, check=True); return os.path.join(d, "program")
     with concurrent.futures.ThreadPoolExecutor(4) as ex: programs = list(ex.map(build, range(len(CASES))))
     for (what, _, _, says), program in zip(CASES, programs):
