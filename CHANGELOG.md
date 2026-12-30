@@ -5,7 +5,7 @@ What is new in each version, newest first. If you already have an app,
 
 MakeItLean is a research prototype. Until 1.0, a minor version (0.x.0) can change what an audit requires.
 
-## 0.8.0 (not released yet)
+## 0.8.0 (2026-12-30)
 
 MakeItLean can now help you make a small program fast without losing track of whether it is right. You write the correct
 answer in its simplest form, in Lean. A faster design is proven equal to it. The C or C++ is tested against both, never

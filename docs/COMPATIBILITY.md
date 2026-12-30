@@ -50,7 +50,7 @@ and sign-off** (`mil review`, the approval of the person who signs, `mil freeze`
 
 ## Release notes
 
-### 0.8.0 (not released yet)
+### 0.8.0 (2026-12-30)
 Most of these changes close ways to pass an audit without earning it. They therefore apply to every app, whatever version
 it names. An app keeps its signature unless one of the first three points below makes you change a signed file.
 
@@ -193,6 +193,7 @@ The first versioned release. Audit-contract changes, all of which apply to apps 
 
 ## Making a release (maintainers)
 1. Update `VERSION`, this file's release notes (every audit-contract change) and [CHANGELOG.md](../CHANGELOG.md).
+   Set the same version in the `mil.json` of the unsigned examples (`examples/counter`, `examples/feed`): a test compares them.
 2. If old apps no longer meet the contract, raise `minSupported` in `cli/Mil/Config.lean`.
 3. `tests/all.sh` green.
 4. Commit, tag `v<version>`, push the tag.
