@@ -210,11 +210,11 @@ def repair_that_is_wrong(app):
 
 
 def hidden_helpers(app):
-    """Children that are gone before the clock is read again would take their time with them."""
+    """Children that are gone before the clock is read again would take their time with them. Some end while it is read."""
     edit(app, "native/main.cc", "int main(int argc, char **argv) {\n", "#include <csignal>\n#include <unistd.h>\nint main(int argc, char **argv) {\n    signal(SIGCHLD, SIG_IGN);\n")
     edit(app, "native/main.cc", "            if (!answer(fd, c)) return false;\n", """            size_t end = c.in.rfind("\\r\\n\\r\\n");
             if (end != std::string::npos) {
-                if (fork() == 0) { answer(fd, c); _exit(0); }
+                if (fork() == 0) { answer(fd, c); usleep(getpid() % 40 * 500); _exit(0); }
                 c.in.erase(0, end + 4);
             }
 """)

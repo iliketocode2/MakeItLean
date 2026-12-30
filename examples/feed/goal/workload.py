@@ -51,15 +51,22 @@ class Server:
     def __init__(self, program, t):
         with open("/tmp/feed.data", "wb") as f:
             for l in [[len(t[0]), len(t[2])], *t[:4]]: f.write(struct.pack(f"<{len(l)}I", *l))
-        self.others, start = processes(), time.monotonic()
+        self.others, self.lost, start = processes(), False, time.monotonic()
         self.p = subprocess.Popen([program, "/tmp/feed.data", str(PORT)], stdout=subprocess.PIPE)
         if self.p.stdout.readline() != b"ready\n": sys.exit("the server did not say `ready`")
         self.start_ms = 1000 * (time.monotonic() - start)
     def all(self): return sorted(processes() - self.others)
-    def cpu(self): return sum(time.clock_gettime((~p << 3) | 2) for p in self.all())
-    def memory(self): return sum(int(l.split()[1]) / 1024 for p in self.all() for l in open(f"/proc/{p}/status") if l.startswith("VmHWM"))
+    def total(self, read):
+        """The sum over all its processes. One that ends before it is read is noted: what it used is lost."""
+        out = 0
+        for p in self.all():
+            try: out += read(p)
+            except OSError: self.lost = True
+        return out
+    def cpu(self): return self.total(lambda p: time.clock_gettime((~p << 3) | 2))
+    def memory(self): return self.total(lambda p: sum(int(l.split()[1]) / 1024 for l in open(f"/proc/{p}/status") if l.startswith("VmHWM")))
     def stop(self):
-        for p in self.all(): os.kill(p, 9)
+        self.total(lambda p: os.kill(p, 9) or 0)
         self.p.wait(); end = time.monotonic() + 10
         while self.all() and time.monotonic() < end: time.sleep(0.001)  # (until then the port can still be taken)
 
@@ -116,11 +123,11 @@ def run(program, input_file, answer_file):
         s = Server(program, ins[0])
         try:
             why = ask(ins[0], answers[0], 0, FIRST)
-            before, there, last = s.cpu(), s.all(), newest()
+            last, there, before = newest(), s.all(), s.cpu()  # (in this order, and the reverse below: what starts or ends in between is seen)
             why = why or ask(ins[0], answers[0], FIRST, TIMED)
-            used += s.cpu() - before
-            if s.all() != there or newest() != last: why = why or "the server started or ended a process or thread while it was timed, so the time cannot be counted"
-            memory, start = max(memory, s.memory()), max(start, s.start_ms)
+            used += s.cpu() - before; memory = max(memory, s.memory())
+            if s.lost or s.all() != there or newest() != last: why = why or "the server started or ended a process or thread while it was timed, so the time cannot be counted"
+            start = max(start, s.start_ms)
         finally: s.stop()
         if why: break
     print(json.dumps({"wrong": 1 if why else 0, "why": why, "measures": {"cpu_us_per_request": 1e6 * used / (STARTS * TIMED), "peak_memory_mb": memory, "start_ms": start}}))
