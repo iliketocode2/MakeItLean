@@ -140,7 +140,14 @@ def who_gets_what(d):
     return "PASS  lake" in a and "✓" not in a and "✓" in b and "✓" in c and "\x1b[" in c and "✓" not in e + g and wrong.returncode == 1 and "FAILED: mil check" in wrong.stdout, "\n".join((a, b, c, e, g, wrong.stdout))
 
 
-CASES = [kept, rejected, dead_end, fails_after_a_pass, no_verdict, other_blanks, audits, escapes, plain_text, through_a_link, fits, no_color, stopped, who_gets_what]
+def help_and_flags(d):
+    r = lambda *a: subprocess.run([MIL, *a], capture_output=True, text=True, cwd=app_dir)
+    app_dir = app_in(d); h, late, wrong = r("--help"), r("improve", "mil.json", "--restore"), r("nonsense")
+    return h.returncode == 0 and "mil improve" in h.stdout and late.returncode == 2 and "flags come before it" in late.stderr and sorted(os.listdir(app_dir)) == ["goal.json", "mil.json"] \
+        and wrong.returncode == 2 and "mil --help" in wrong.stderr, str((h, late, wrong))
+
+
+CASES = [kept, rejected, dead_end, fails_after_a_pass, no_verdict, other_blanks, audits, escapes, plain_text, through_a_link, fits, no_color, stopped, who_gets_what, help_and_flags]
 
 
 def run(case):

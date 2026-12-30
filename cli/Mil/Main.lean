@@ -36,6 +36,7 @@ import Mil.Upgrade
     mil doctor                        is this machine ready? (each check: PASS, WARN or FAIL with the fix)
     mil --short <command> …          only the steps, the graphics and the verdict, as on a terminal (or MIL_OUTPUT=short)
     mil --verbose <command> …        the full output, as in a script (or MIL_OUTPUT=full)
+    mil --help                        the commands most people need
     mil --version                     this framework's version and commit
     mil audit <app>/mil.json          lock (required), spec gates, spec critic, contract, comparator
                                       --paranoid, verified-code audit, self-test, trust manifest
@@ -64,6 +65,31 @@ def buildCmd (cfgPath : FilePath) (targets : List String) : IO Unit := do
 
 def usage : String := "usage: mil [--short|--verbose] <command>: init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|native|audit <mil.json> | build <mil.json> [target…] | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | bench <mil.json> [dir] | improve <mil.json> <idea> | improve --correct <mil.json> <why> | improve --restore <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
 
+def help : String := "mil: make a program faster, and keep only the changes that are still right.
+
+Start
+  mil doctor                                 is this machine ready? What is missing, and how to fix it
+  mil init --fast [--agent claude|codex] <AppName> <dir>
+                                             a small working example to try, then to put your own rule in
+                                             (--lib, --pure or neither: the other templates)
+Make it fast
+  mil improve <app>/mil.json \"<idea>\"      test and measure your change; keep it only if it is right and faster
+  mil improve --restore <app>/mil.json       put the best version back
+  mil bench <app>/mil.json                   only measure
+  mil native <app>/mil.json                  only test the C and C++
+Prove it
+  mil check <app>/mil.json                   the checks for everyday work
+  mil build <app>/mil.json                   build the Lean implementation in the sandbox
+Sign it and audit it
+  mil review <app>/mil.json                  write SPEC_REVIEW.md, the page to read before you sign
+  mil freeze <app>/mil.json <your name>      sign the rule and the goal; prints the lock id to keep
+  mil audit --lock <id> <app>/mil.json       every check, on a clean copy
+Keep it up to date
+  mil upgrade [--apply] <app>/mil.json       move an app to this version of MakeItLean
+
+Flags come before the path. `mil --verbose <command> …` shows the full output, `mil --short <command> …` the short one.
+Every command, flag and exit code: docs/COMMANDS.md"
+
 /-- The commands whose steps, graphics and verdict `tools/show.py` can show. -/
 def shown : List String := ["improve", "bench", "native", "check", "judge", "audit", "doctor"]
 
@@ -88,7 +114,13 @@ def summary (args : List String) (asked : Option String) : IO (Option UInt32) :=
 partial def main (args : List String) (asked : Option String := none) : IO UInt32 := do
   try
     if let some rc ← summary args asked then return rc
+    -- (else `mil improve mil.json --restore` would log an idea called "--restore")
+    if args.head? != some "init" then
+      if let some flag := (args.dropWhile (!·.endsWith ".json")).find? (·.startsWith "--") then
+        IO.eprintln s!"mil: `{flag}` is after the path: flags come before it, as in `mil {args.headD ""} {flag} … mil.json`"
+        return 2
     match args with
+    | ["--help"] | ["-h"] | ["help"] => IO.println help
     | "--verbose" :: r => return ← main r (some "full")
     | "--short" :: r => return ← main r (some "short")
     | "init" :: r => initArgs r
@@ -125,7 +157,7 @@ partial def main (args : List String) (asked : Option String := none) : IO UInt3
       IO.println s!"mil {← milVersion} (framework at {home}, commit {rev})"
     | ["comparator", i, c] => comparatorCmd i c false
     | ["comparator", "--paranoid", i, c] => comparatorCmd i c true
-    | _ => IO.eprintln usage; return 2
+    | _ => IO.eprintln s!"{usage}\n`mil --help` says what each is for"; return 2
     return 0
   catch e => IO.eprintln s!"mil: {e}"; return 1
 

@@ -150,7 +150,7 @@ def init (name dir : String) (template : String := "app") (agent : Option String
   if ← (FilePath.mk dir).pathExists then die s!"{dir} already exists"
   -- it becomes module, package, program and GitHub variable names
   unless name.toList.head?.any Char.isAlpha && name.toList.all Char.isAlphanum do
-    die s!"{name}: an app's name is made of letters and digits, a letter first (such as InvoiceSplit)"
+    die s!"{name}: an app's name is made of letters and digits, a letter first (such as RouteFinder)"
   if ["Lean", "Lake", "Init", "Std", "Main", "Serve", "Check", "MakeItLean", "LeanKV", "LeanKVImpl", "AppName"].contains name then
     die s!"{name} is the name of a module the app uses: choose another"
   -- in lower case it is also a word of the lakefiles

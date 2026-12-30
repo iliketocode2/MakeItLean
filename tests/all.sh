@@ -62,7 +62,6 @@ check 'Build completed' bash -c "cd '$ROOT/lean' && lake build"
 step "1b. Guard hooks: frozen files and agent roles (main checkout and a worktree)"
 check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
 check 'tools_test:' python3 -I "$ROOT/tests/tools/tools_test.py"
-check 'show_test:' python3 -I "$ROOT/tests/tools/show_test.py"
 
 fi
 
@@ -70,6 +69,7 @@ step "2. Build the mil CLI"
 check 'Build completed' bash -c "cd '$ROOT/cli' && lake build"
 
 if part core; then
+check 'show_test:' python3 -I "$ROOT/tests/tools/show_test.py"
 step "2b. The sandboxes an app's code runs in: a probe finds no way out"
 check 'control:|shut|sandbox:' "$ROOT/tests/sandbox/run.sh"
 
