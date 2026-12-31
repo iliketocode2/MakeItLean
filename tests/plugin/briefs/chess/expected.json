@@ -1,5 +1,5 @@
 {
-  "why": "Pairing has hard limits that affect each other (no repeats, one free round) and a preference that needs an exact meaning. The standings have exact tie-breakers. The rules of chess come from a library.",
+  "why": "Pairing has hard limits that affect each other (no repeats, one free round) and a preference. Finding the best round is a search, so what is worth proving is the check that a round is allowed. The standings have exact tie-breakers. The rules of chess come from a library.",
   "prove": ["pair|round|opponent"],
   "may": ["standing|tie|rank"],
   "most": 2

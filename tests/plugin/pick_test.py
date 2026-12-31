@@ -34,7 +34,7 @@ def problems(text, want):
     if sorted(sections) != sorted(prove): out.append(f"sections {sorted(sections)}, but to prove are {sorted(prove)}")
     for name, s in sections.items():
         for f in FIELDS:
-            if not re.search(rf"^- \*\*{f}:\*\*(?: *\S|\n  +- \S)", s, re.M): out.append(f"{name}: no {f}")
+            if not re.search(rf"^- \*\*{f}:\*\*(?: *\S|\n  +(?:-|\d+\.) \S)", s, re.M): out.append(f"{name}: no {f}")
         if not re.search(r"^- \*\*Folder:\*\* `rules/[a-z0-9-]+/?`", s, re.M): out.append(f"{name}: Folder is not `rules/<short-name>`")
         if not re.search(r"^- \*\*Template:\*\* `--(pure|lib|fast)`", s, re.M): out.append(f"{name}: Template is not --pure, --lib or --fast")
         examples = s.partition("**Examples**")[2].partition("**Assumptions**")[0]
@@ -57,6 +57,7 @@ def itself():
              ("soccer", rows(see, table) + section(see) + section(table, 4), "4 examples"), ("soccer", rows(see, table) + section(see), "sections"),
              ("soccer", rows(see, table) + section(see).replace("Input:** x", "Input:**\n  - `a`: yes or no") + section(table), None),
              ("soccer", rows(see, table) + section(see).replace("Input:** x", "Input:**") + section(table), "no Input"),
+             ("soccer", rows(see, table) + section(see).replace("Rule:** x", "Rule:**\n  1. yes") + section(table), None),
              ("bakery", "Nothing.", "no table"), ("bakery", rows().replace("| measure |", "| later |"), "not a row")]
     bad = 0
     for brief, text, want in cases:
