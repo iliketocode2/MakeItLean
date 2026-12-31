@@ -123,7 +123,8 @@ syntax (name := assertContract) "#assert_contract " ident " (" ident* ")" " (" i
 /-- `#assert_contract Pfx (H…) (O…)`: the implementation holes under `Pfx` are
 exactly `H…`, and the theorems whose statement names a hole (the obligations) are exactly `O…`.
 `mil` runs this with the names in `mil.json`, so a theorem cannot dodge proof by mentioning a hole
-while being left out of the list the comparator checks. -/
+while being left out of the list the comparator checks. It also says under which conditions each
+obligation holds. -/
 @[command_elab assertContract] def elabAssertContract : CommandElab := fun stx => do
   let pfx := stx[1].getId
   let declHoles := stx[3].getArgs.map (·.getId)
@@ -139,6 +140,15 @@ while being left out of the list the comparator checks. -/
   for n in diff declHoles holes do bad := bad.push s!"mil.json lists {n}, which is not an implementation hole"
   for n in diff obls declObls do bad := bad.push s!"theorem {n} names a hole but is not a listed obligation (the comparator would never check it)"
   for n in diff declObls obls do bad := bad.push s!"mil.json lists {n}, which is not a theorem naming a hole"
+  -- a proof under a condition says nothing about the other inputs: whoever reads the verdict must see it
+  if bad.isEmpty then for n in declObls do
+    let some ci := env.find? n | continue
+    let conditions ← liftTermElabM <| forallTelescope ci.type fun xs _ => do
+      (← xs.filterM fun x => do isProp (← inferType x)).toList.mapM fun x => do
+        let text := (← ppExpr (← inferType x)).pretty (width := 10000)
+        return " ".intercalate ((text.splitOn "\n").map (·.trimAscii.toString))
+    unless conditions.isEmpty do
+      logInfo m!"NOTE: {n} is proven only where: {"; and ".intercalate conditions}"
   if bad.isEmpty then logInfo m!"Contract gate: OK ({holes.size} holes, {obls.size} obligations, matching mil.json)"
   else throwError m!"Contract gate FAILED:\n{"\n".intercalate bad.toList}"
 

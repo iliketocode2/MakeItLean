@@ -26,7 +26,7 @@ result is written to `T *out, size_t capacity`, and the function returns how man
 For each part:
 1. ask the Lean definition for the right answers to random inputs (many short ones, sizes around powers of two,
    extreme values, some that differ from the one before in one place, and arrays of 5,000, 20,000 and 70,000 elements
-   if the definition can answer those in 20 seconds a size), and require the definition to be in a locked file and to
+   if the definition can answer those in 20 seconds a size, also with numbers near the length beside them), and require the definition to be in a locked file and to
    rest on no `sorry`;
 2. run the part on them, as it ships, at changing alignments and in memory that is used again, then again under the address and
    undefined-behavior sanitizers, with buffers of exactly the right size, in another order, and with other values in
@@ -172,11 +172,11 @@ def harness(p):
 
 # ---------------------------------------------------------------- the sandbox and the compiler
 
-def boxed(cmd, work, writable=False, stdin=None, timeout=None, fds=()):
+def boxed(cmd, work, writable=False, stdin=None, timeout=None, fds=(), env=()):
     box = ["bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
            "--symlink", "usr/lib64", "/lib64", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
            "--bind" if writable else "--ro-bind", work, "/work", "--chdir", "/work", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
-           "--setenv", "PATH", "/usr/bin", "--setenv", "ASAN_OPTIONS", "detect_leaks=0:allocator_may_return_null=1"]
+           "--setenv", "PATH", "/usr/bin", "--setenv", "ASAN_OPTIONS", "detect_leaks=0:allocator_may_return_null=1", *(x for k, v in env for x in ("--setenv", k, v))]
     # (output goes to files: a broken part may print without end)
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
@@ -278,6 +278,17 @@ def large(rng, types, n):
     return out
 
 
+def near(rng, types, n):
+    """The same for functions that take numbers beside their arrays, such as a window or a position: numbers just below the
+    length and anywhere below it. (Those in `large` are nearly all tiny or huge, so a 16-bit copy of one was not noticed.)"""
+    if not any(t.endswith("[]") for t in types) or all(t.endswith("[]") or t == "bool" for t in types): return []
+    out = []
+    for least in (-4, -n // 2, -n):
+        size = n + rng.randint(0, 16); least += size
+        out.append([[rng.randint(*RANGE[t[:-2]]) for _ in range(size)] if t.endswith("[]") else rng.randint(0, 1) if t == "bool" else min(rng.randint(least, size - 1), RANGE[t][1]) for t in types])
+    return out
+
+
 def longest(line): return max((0 if w == "[]" else w.count(",") + 1 for w in line.split(" ") if w[0] == "["), default=0)
 
 
@@ -305,7 +316,12 @@ def inputs(p, here, seed, tmp):
         need(code == 0, f"{p['name']}: {p['cases']} failed: {err[-800:]}")
         own = [json.loads(l) for l in out.splitlines()]
         for a in own: need(isinstance(a, list) and len(a) == len(p["args"]) and all(map(fits, a, p["args"])), f"{p['name']}: {p['cases']} gave {short(str(a))}, which are not {p['args']}")
-    make = lambda: [array(rng, t[:-2]) if t.endswith("[]") else number(rng, t) for t in p["args"]]
+    def make():
+        a = [array(rng, t[:-2]) if t.endswith("[]") else number(rng, t) for t in p["args"]]
+        lists = [len(x) for x in a if isinstance(x, list)]; numbers = [i for i, t in enumerate(p["args"]) if not t.endswith("[]") and t != "bool"]
+        if lists and numbers and rng.random() < 0.25:  # a number that has to do with the length
+            i = rng.choice(numbers); a[i] = min(rng.randint(0, max(lists) + 1), RANGE[p["args"][i]][1])
+        return a
     out = [[[] if t.endswith("[]") else 0 for t in p["args"]]]
     for i in range(p["runs"]):
         if i % 6 == 5: out.append(neighbor(rng, out[-1], p["args"]))
@@ -325,6 +341,14 @@ def answers(p, here, app, seed, tmp):
             try: got = ask(more, LARGE_SECONDS)
             except (Failed, subprocess.TimeoutExpired):
                 print(f"{p['name']}: NOTE: {p['matches']} is too slow, or too deep, for arrays of {n} elements, so {'the design must answer those' if 'design' in p else 'none that long were tried'}"); left = list(LARGE[i:]); break
+            kept += [(l, w) for l, w in zip(more, got) if w != "-"]
+        for n in LARGE:  # (asked apart from the others: a definition can be fast for a tiny number and too slow for these)
+            more = [" ".join(map(wire, a)) for a in near(rng, p["args"], n)]
+            if not more: break
+            try: got = ask(more, LARGE_SECONDS)
+            except (Failed, subprocess.TimeoutExpired):
+                if "design" not in p: print(f"{p['name']}: NOTE: {p['matches']} is too slow, or too deep, for arrays of {n} elements with numbers near that length, so none of those were tried")
+                break
             kept += [(l, w) for l, w in zip(more, got) if w != "-"]
     return kept, len(lines), where, left
 
@@ -353,6 +377,12 @@ def by_design(p, app, seed, tmp, kept, left):
         more = [" ".join(map(wire, a)) for a in large(rng, p["args"], n)]
         try: got = ask(more, LARGE_SECONDS)
         except (Failed, subprocess.TimeoutExpired): slow(n); break
+        out += [(l, w) for l, w in zip(more, got) if w != "-"]
+    for n in (LARGE[-1], HUGE):
+        more = [" ".join(map(wire, a)) for a in near(rng, p["args"], n)]
+        if not more: break
+        try: got = ask(more, LARGE_SECONDS)
+        except (Failed, subprocess.TimeoutExpired): print(f"{p['name']}: NOTE: the design {d} is too slow, or too deep, for arrays of {n} elements with numbers near that length, so none of those were tried"); break
         out += [(l, w) for l, w in zip(more, got) if w != "-"]
     return out, same
 

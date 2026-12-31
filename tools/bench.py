@@ -27,6 +27,9 @@ The workload is locked too. It is called in two ways, in the sandbox:
 
 Every version that was tried stays in .mil/versions/<version>, and nothing there is overwritten.
 
+Before anything is measured, the workload runs once with the whole program built with memory checks (address and undefined
+behavior), so that `main.cc` gets them too and not only the functions in native.json. Limits do not count in that run.
+
 Each round gives both versions the same new inputs, in random order. The verdict is about the ratio between the two,
 with its 99% interval over the rounds. A change is kept only if a second, independent series agrees, because whoever
 tries many ideas will see some of them win by luck. Speed is measured, on this machine and this workload. Nothing
@@ -39,6 +42,7 @@ import native
 from native import Failed, need
 
 LOG = "IMPROVEMENTS.md"
+FOUND = "memory-error"  # the files in which the sanitizers say what they found
 NOT_BUILT = (".py", ".md", ".txt", "/native.json", "/mil_native.h")  # tests and notes: neither compiled nor part of the version
 STANDS = ("start", "kept", "correction")  # the verdicts after which a version is the best one
 HEAD = """# Improvements tried
@@ -52,6 +56,9 @@ Written by `mil improve`. Read it before you try something: an idea marked "dead
 # Student's t, 99% two-sided, by degrees of freedom
 T99 = {4: 4.604, 5: 4.032, 6: 3.707, 7: 3.499, 8: 3.355, 9: 3.250, 10: 3.169, 11: 3.106, 12: 3.055, 13: 3.012, 14: 2.977, 15: 2.947,
        16: 2.921, 17: 2.898, 18: 2.878, 19: 2.861, 24: 2.797, 29: 2.756, 39: 2.708, 59: 2.660}
+
+
+OLD = "the version so far"
 
 
 class Wrong(Failed): """Wrong answers."""
@@ -144,19 +151,23 @@ def store(app):
     return d
 
 
-def compile_program(folder, tmp, what):
-    p = program(folder)
+def compile_program(folder, tmp, what, checked=False):
+    p = program(folder); extra = native.SANITIZE if checked else []
     d = tempfile.mkdtemp(dir=tmp)
     copy(built_from(folder), folder, d)
     work, objs = os.path.join(d, "native"), []
     parts = os.path.join(folder, "native", "native.json")  # the prototypes come from here, whatever mil_native.h says
     if os.path.isfile(parts): open(os.path.join(work, "mil_native.h"), "w").write(native.header(native.load(parts)[1]))
     cxx = any(not s.endswith(".c") for s in p["sources"])
-    build = lambda s: native.boxed(["gcc" if s.endswith(".c") else "g++", "-c", *p["flags"], "-Wall", s, "-o", s + ".o"], work, True, timeout=300)
+    build = lambda s: native.boxed(["gcc" if s.endswith(".c") else "g++", "-c", *p["flags"], *extra, "-Wall", s, "-o", s + ".o"], work, True, timeout=300)
     with concurrent.futures.ThreadPoolExecutor(4) as ex:
         for s, (code, _, err) in zip(p["sources"], ex.map(build, p["sources"])):
             need(code == 0, f"{what}: {s} does not compile:\n{err[:3000]}"); objs.append(s + ".o")
-    code, _, err = native.boxed(["g++" if cxx else "gcc", *p["flags"], *objs, *["-l" + x for x in p["libs"]], "-o", p["name"]], work, True, timeout=300)
+            if not checked and what != OLD:
+                said = [l for l in err.split("\n") if "warning: " in l]
+                for l in said[:5]: print(f"NOTE: the compiler warns: {native.short(l, 300)}")
+                if len(said) > 5: print(f"NOTE: the compiler warns {len(said) - 5} more times about {s}")
+    code, _, err = native.boxed(["g++" if cxx else "gcc", *p["flags"], *extra, *objs, *["-l" + x for x in p["libs"]], "-o", p["name"]], work, True, timeout=300)
     need(code == 0, f"{what}: does not link:\n{err[:3000]}")
     return os.path.join(work, p["name"])
 
@@ -215,7 +226,8 @@ def prepare(goal, app, rounds, tmp):
     return out
 
 
-def measure(goal, app, binary, batch, tmp, what, tries=3):
+def ask_program(goal, app, binary, batch, tmp, what, checked=False):
+    """Run the workload once on the program. What it measured, or Wrong."""
     seed, lines, answers = batch
     d = tempfile.mkdtemp(dir=tmp)
     shutil.copy2(os.path.join(app, goal["workload"]), os.path.join(d, "workload.py")); shutil.copy2(binary, os.path.join(d, "program"))
@@ -232,12 +244,34 @@ def measure(goal, app, binary, batch, tmp, what, tries=3):
     (questions, one), (right, two) = pipe(lines), pipe(answers)
     try:
         with questions, right:
-            code, out, err = native.boxed(["python3", "-I", "workload.py", "run", "/work/program", f"/dev/fd/{questions.fileno()}", "/dev/stdin"], d, stdin=right, timeout=600, fds=(questions.fileno(),))
+            # (the checks write what they find to a file: a workload may not show what the program said, or expect it to fail)
+            env = [(k, f"detect_leaks=0:allocator_may_return_null=1:exitcode=99:log_path=/work/{FOUND}") for k in ("ASAN_OPTIONS", "UBSAN_OPTIONS")] if checked else []
+            code, out, err = native.boxed(["python3", "-I", "workload.py", "run", "/work/program", f"/dev/fd/{questions.fileno()}", "/dev/stdin"], d, checked, stdin=right, timeout=600, fds=(questions.fileno(),), env=env)
+        found = [open(os.path.join(d, f), errors="replace").read(20000) for f in sorted(os.listdir(d)) if f.startswith(FOUND) and os.path.isfile(os.path.join(d, f)) and not os.path.islink(os.path.join(d, f))]
     finally: one.join(); two.join(); shutil.rmtree(d, ignore_errors=True)
+    if found: raise Wrong(f"{what}: MEMORY ERROR in the whole program, on the workload's input (seed {seed}): {memory_error(found[0])}\nA wrong program has no speed.")
     r = last_json(out)
     need(code == 0 and r is not None, f"{what}: the workload failed (seed {seed}): {'took more than 600 s' if code is None else err[-1500:]}")
     if r.get("wrong") != 0: raise Wrong(f"{what}: WRONG ANSWERS (seed {seed}): {native.short(str(r.get('why', r.get('wrong'))))}\nA wrong program has no speed.")
-    m = r["measures"]; n = goal["measure"]["name"]
+    return r["measures"]
+
+
+def memory_error(text):
+    """What the sanitizer found, and the first line of the app's own code it names."""
+    ls = [l.strip() for l in text.split("\n")]
+    what = next((l for l in ls if "ERROR: " in l or "runtime error: " in l), ls[0] if ls else "")
+    where = next((m[1] for l in ls for m in [re.search(r"\s(?:/work/)?([\w.-]+\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|inc):\d+)", l)] if m and l.startswith("#")), None)
+    return re.sub(r"==\d+==", "", re.sub(r" (on address|at pc|for size) .*", "", what)) + (f", in {where}" if where and where not in what else "")
+
+
+def whole(goal, app, folder, batch, tmp, what):
+    """The workload once more, with the whole program built with memory checks. Its speed and memory say nothing then."""
+    native.progress("step", "memory")
+    ask_program(goal, app, compile_program(folder, tmp, what, checked=True), batch, tmp, what, checked=True)
+
+
+def measure(goal, app, binary, batch, tmp, what, tries=3):
+    seed = batch[0]; m = ask_program(goal, app, binary, batch, tmp, what); n = goal["measure"]["name"]
     if m.get(n) == 0 and tries > 1:  # on a busy machine Linux now and then counts no processor time for a run of a few milliseconds
         print(f"NOTE: {what}: this run was timed as 0. Running it again", flush=True)
         return measure(goal, app, binary, batch, tmp, what, tries - 1)
@@ -252,7 +286,7 @@ def measure_old(goal, app, binary, batch, tmp):
     """The version so far was tested before it was kept. So one bad run (a busy machine, a limit just missed) does not
     count against it: only wrong answers, or failing three times on the same inputs."""
     for left in (2, 1, 0):
-        try: return measure(goal, app, binary, batch, tmp, "the version so far")
+        try: return measure(goal, app, binary, batch, tmp, OLD)
         except Wrong: raise
         except Failed as e:
             if not left: raise
@@ -374,10 +408,14 @@ def main():
             v = version(app)
             if a.mode == "audit":  # of the clean copy: right answers, within the limits, and which version this is
                 b = compile_program(app, tmp, "the program")
-                r = [measure_new(goal, app, b, x, tmp, "the program") for x in prepare(goal, app, 5, tmp)]
+                batches = prepare(goal, app, 5, tmp); whole(goal, app, app, batches[0], tmp, "the program")
+                r = [measure_new(goal, app, b, x, tmp, "the program") for x in batches]
                 os.makedirs(a.out, exist_ok=True); shutil.copy2(b, a.out)
                 kept = [x for x in rows(app) if x[3] in STANDS]
                 state = "never compared with another" if not kept else f"idea {kept[-1][0]} in {LOG}" if kept[-1][5] == v else f"NOT the version kept last ({kept[-1][5]})"
+                asked = [l for x in batches for l in x[1]]
+                size = f" (the longest array in one: {max(map(native.longest, asked))} elements)" if any(t.endswith("[]") for t in goal["answers"]["args"]) else ""
+                print(f"tested, not proven: the whole program {os.path.basename(b)}, with the code around the functions above: right on the workload only, {len(asked)} questions{size}, one round of them with memory checks. No other input was tried on it, and no bugs were planted in that code")
                 print(f"measured, not proven: {os.path.basename(b)} version {v} ({state}): {goal['measure']['name']} {statistics.median(r):.4g} on {machine(goal)}"); return
             def reject(e, when=""):
                 store(app); n = add_row(app, a.idea, "rejected", native.short("; ".join(l.strip() for l in str(e).strip().split("\n") if "has no speed" not in l).removeprefix("the change: "), 400), version(app))
@@ -397,6 +435,12 @@ def main():
             native.progress("step", "answers")
             new = compile_program(app, tmp, "the change")
             against = os.path.abspath(a.against) if a.against else best(app)
+            if against is None or version(against) != v:
+                try: whole(goal, app, app, prepare(goal, app, 1, tmp)[0], tmp, "the change" if against else "the program")
+                except Wrong as e:
+                    if a.mode == "improve" and against: reject(e, " before measuring")
+                    raise
+                native.progress("step", "answers")
             if against is None:
                 r = [measure_new(goal, app, new, b, tmp, "the program") for b in prepare(goal, app, 5, tmp)]
                 text = f"{goal['measure']['name']} {statistics.median(r):.4g}"
@@ -411,7 +455,7 @@ def main():
                 # does the best version still meet the goal? The spec, the workload or the limits may have changed
                 tests = prepare(goal, app, 5, tmp)
                 try:
-                    old = compile_program(against, tmp, "the version so far")
+                    old = compile_program(against, tmp, OLD)
                     for b in tests: measure_old(goal, app, old, b, tmp)
                     broken = None
                 except Failed as e: broken = str(e).split("\n")[0]
@@ -420,7 +464,7 @@ def main():
                     except (Wrong, Over) as e: reject(e)
                     text = f"{goal['measure']['name']} {statistics.median(r):.4g}"
                     accept("start" if broken else "correction", f"{text}; {broken}" if broken else text); return
-            old = compile_program(against, tmp, "the version so far")
+            old = compile_program(against, tmp, OLD)
             try:
                 native.progress("step", "measure"); r = compare(goal, app, old, new, tmp); what, text = verdict(goal, r)
                 if a.mode == "improve" and what == "better":

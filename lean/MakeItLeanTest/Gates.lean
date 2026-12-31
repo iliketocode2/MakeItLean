@@ -58,6 +58,15 @@ mil.json lists BaitSpec.twice_id, which is not a theorem naming a hole
 -/
 #guard_msgs in #assert_contract MakeItLeanTest.Bait.Spec (BaitSpec.hole BaitSpec.ghost) (BaitSpec.obligation BaitSpec.smuggled BaitSpec.twice_id)
 
+/-! An obligation that holds only under a condition is accepted, and the condition is shown. -/
+
+/--
+info: NOTE: BaitSpec.smuggled is proven only where: BaitSpec.hole = BaitSpec.hole
+---
+info: Contract gate: OK (1 holes, 2 obligations, matching mil.json)
+-/
+#guard_msgs in #assert_contract MakeItLeanTest.Bait.Spec (BaitSpec.hole) (BaitSpec.obligation BaitSpec.smuggled)
+
 /-- info: Contract gate: OK (1 holes, 1 obligations, matching mil.json) -/
 #guard_msgs in #assert_contract MakeItLeanTest.Bait.Good (GoodSpec.step) (GoodSpec.step_ok)
 

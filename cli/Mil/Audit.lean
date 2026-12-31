@@ -532,7 +532,7 @@ def benchStep (base out : FilePath) : IO (List String) := do
   let o ← IO.Process.output { cmd := "python3", args := #["-I", ((← milHome) / "tools" / "bench.py").toString, "audit", base.toString, "--out", out.toString] }
   IO.print o.stdout; IO.eprint o.stderr
   unless o.exitCode == 0 do die "the program fails its goal (see above)"
-  return (o.stdout.splitOn "\n").filter (·.startsWith "measured, not proven: ")
+  return (o.stdout.splitOn "\n").filter fun l => l.startsWith "measured, not proven: " || l.startsWith "tested, not proven: "
 
 /-- `mil check`: the development loop. Everything `mil audit` checks except the lock, the
 comparator's `--paranoid` mode and the self-test (the slow part), so it is never a release check. -/

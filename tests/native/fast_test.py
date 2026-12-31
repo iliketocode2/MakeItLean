@@ -40,6 +40,8 @@ CASES = [  # what is changed, main.cc, largest_rise.cc, what the workload must s
     ("numbers that are too large wrap around", parser("  uint64_t r = 0; bool in = false;\n  for (char c : line) {\n    if (c >= '0' && c <= '9') { r = r * 10 + (c - '0'); in = true; }\n    else if (c != ' ' || !in) return false;\n    else { readings.push_back(r); r = 0; in = false; }\n  }\n  if (in) readings.push_back(r);\n  else if (!line.empty()) return false;"), PART, "4294967296 5"),
     ("any number of spaces will do", parser("  const char *at = line.data(), *end = at + line.size();\n  while (at != end) {\n    if (*at == ' ') { at++; continue; }\n    uint32_t r;\n    auto [next, error] = std::from_chars(at, end, r);\n    if (error != std::errc()) return false;\n    readings.push_back(r); at = next;\n  }"), PART, "1  2"),
     ("long numbers are cut on long lines", swap(MAIN, ("    readings.push_back(r);", "    readings.push_back(line.size() > 1000 && r > 9999999 ? r / 10 : r);")), PART, "wanted"),
+    ("a line is read into a fixed buffer", "#include <cstring>\n" + swap(MAIN, (LINE, "  static char room[65536];\n" + LINE), ("std::getline(std::cin, line)", "std::fgets(room, sizeof room, stdin)"), ("    if (!parse", "    line.assign(room, std::strcspn(room, \"\\n\"));\n    if (!parse")), PART, "wanted"),
+    ("a buffer that holds 100,000 readings", MAIN, swap(PART, ("if (n == 0) return 0;", "if (n == 0) return 0;\n  if (n > 100000) n = 100000;")), "wanted"),
     ("it crashes at the end", swap(MAIN, ("  return 0;", "  __builtin_trap();")), PART, "exit code"),
     ("a child does the work, and nobody waits for it", "#include <csignal>\n#include <sys/wait.h>\n#include <unistd.h>\n" + swap(MAIN, (BEGIN, BEGIN + "\n  signal(SIGCHLD, SIG_IGN);\n  if (fork()) { wait(nullptr); return 0; }")), PART, "another process"),
     ("a process that stays, started at a line that is refused", "#include <unistd.h>\n" + swap(MAIN, ("      return 1;", "      if (!fork()) { close(0); close(1); close(2); sleep(9); _exit(0); }\n      return 1;")), PART, "another process"),
@@ -53,6 +55,7 @@ def inputs(seed): return subprocess.run([sys.executable, "-I", os.path.join(app,
 bad = 0
 with tempfile.TemporaryDirectory(prefix="mil-fast-test-") as tmp:
     lines, again = inputs(7), inputs(8); timed = lines[60:]
+    if max(map(len, lines[:60])) < 70000: print("FAILED: no long line has an answer of the rule"); bad += 1
     if len(set(timed + again[60:])) != 2 * len(timed) or len(timed) < 100: print("FAILED: a timed series comes twice"); bad += 1
     answers = [str(rise(json.loads(l))) for l in lines]
     def build(k):
