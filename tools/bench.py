@@ -167,7 +167,10 @@ def compile_program(folder, tmp, what, checked=False):
                 said = [l for l in err.split("\n") if "warning: " in l]
                 for l in said[:5]: print(f"NOTE: the compiler warns: {native.short(l, 300)}")
                 if len(said) > 5: print(f"NOTE: the compiler warns {len(said) - 5} more times about {s}")
-    code, _, err = native.boxed(["g++" if cxx else "gcc", *p["flags"], *extra, *objs, *["-l" + x for x in p["libs"]], "-o", p["name"]], work, True, timeout=300)
+    # (linked statically, both sanitizers write to the file that `ask_program` names; apart, the one for undefined behavior does not)
+    for static in ([["-static-libasan", "-static-libubsan"], []] if checked else [[]]):
+        code, _, err = native.boxed(["g++" if cxx else "gcc", *p["flags"], *extra, *static, *objs, *["-l" + x for x in p["libs"]], "-o", p["name"]], work, True, timeout=300)
+        if code == 0: break
     need(code == 0, f"{what}: does not link:\n{err[:3000]}")
     return os.path.join(work, p["name"])
 
@@ -249,6 +252,7 @@ def ask_program(goal, app, binary, batch, tmp, what, checked=False):
             code, out, err = native.boxed(["python3", "-I", "workload.py", "run", "/work/program", f"/dev/fd/{questions.fileno()}", "/dev/stdin"], d, checked, stdin=right, timeout=600, fds=(questions.fileno(),), env=env)
         found = [open(os.path.join(d, f), errors="replace").read(20000) for f in sorted(os.listdir(d)) if f.startswith(FOUND) and os.path.isfile(os.path.join(d, f)) and not os.path.islink(os.path.join(d, f))]
     finally: one.join(); two.join(); shutil.rmtree(d, ignore_errors=True)
+    if checked and not found and "runtime error: " in err: found = [next(l for l in err.split("\n") if "runtime error: " in l)]
     if found: raise Wrong(f"{what}: MEMORY ERROR in the whole program, on the workload's input (seed {seed}): {memory_error(found[0])}\nA wrong program has no speed.")
     r = last_json(out)
     need(code == 0 and r is not None, f"{what}: the workload failed (seed {seed}): {'took more than 600 s' if code is None else err[-1500:]}")

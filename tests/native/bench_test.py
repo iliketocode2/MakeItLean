@@ -241,7 +241,7 @@ def memory_error_in_main(app):
     """The code around the tested functions gets memory checks, too: right answers do not excuse reading what is not there."""
     good = open(app + "/native/main.cc").read(); said = ""
     code, out = bench_py(app, "improve", "--idea", "start"); said += out; ok = code == 0
-    for a, b, want in (("    uint32_t ids[kPageSize];\n", "    uint32_t ids[kPageSize];\n    { std::string_view copy = r; char *p = new char[copy.size()]; memcpy(p, copy.data(), copy.size()); static volatile char seen; seen = p[copy.size() + user % 2]; delete[] p; }\n", "heap-buffer-overflow"),
+    for a, b, want in (("    uint32_t ids[kPageSize];\n", "    uint32_t ids[kPageSize];\n    { std::string_view copy = r; char *p = new char[copy.size()]; memcpy(p, copy.data(), copy.size()); static volatile char seen; seen = p[copy.size() + user % 2]; delete[] p; }\n", "insufficient space"),
                        ("    uint32_t ids[kPageSize];\n", "    uint32_t ids[kPageSize];\n    static volatile int sum = 2147483600; sum = sum + int(user % 90 + 1);\n", "signed integer overflow")):
         open(app + "/native/main.cc", "w").write(good); edit(app, "native/main.cc", a, b)
         code, out = bench_py(app, "improve", "--idea", want); said += out
