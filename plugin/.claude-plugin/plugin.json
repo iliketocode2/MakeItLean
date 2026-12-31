@@ -1,0 +1,7 @@
+{
+  "name": "makeitlean",
+  "version": "0.1.0",
+  "description": "Finds the few parts of a planned project that are worth proving in Lean, and says why the rest is not",
+  "homepage": "https://github.com/iliketocode2/MakeItLean",
+  "license": "MIT"
+}

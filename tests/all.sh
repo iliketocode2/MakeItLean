@@ -62,6 +62,7 @@ check 'Build completed' bash -c "cd '$ROOT/lean' && lake build"
 step "1b. Guard hooks: frozen files and agent roles (main checkout and a worktree)"
 check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
 check 'tools_test:' python3 -I "$ROOT/tests/tools/tools_test.py"
+check 'pick_test:' python3 -I "$ROOT/tests/plugin/pick_test.py"
 
 fi
 

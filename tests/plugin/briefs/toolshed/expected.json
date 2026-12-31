@@ -1,0 +1,6 @@
+{
+  "why": "Whether a reservation fits has overlapping days, copies, a cleaning day and limits. Who is next has an exact order with an exception. The rest is storage, pages and mail.",
+  "prove": ["reserv|availab|free"],
+  "may": ["waiting|next|queue|offer"],
+  "most": 2
+}

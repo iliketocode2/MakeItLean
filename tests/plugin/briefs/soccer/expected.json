@@ -1,0 +1,6 @@
+{
+  "why": "Who may see or delete something decides over private posts, with rules that affect each other (blocked, group, moderator, author). The table has exact tie-breakers. The feed's order is exact and runs on every visit, but much of its time is the database.",
+  "prove": ["see|view|visib|permission|access|may ", "table|standing"],
+  "may": ["feed", "delete|edit|moderat"],
+  "most": 3
+}
