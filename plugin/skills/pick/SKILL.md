@@ -26,7 +26,8 @@ Prove a part only if all five answers are yes.
 3. **Would a mistake do harm, or is it slow and used all the time?** Harm means that somebody sees, does, loses or is
    refused something wrongly, and that nobody would notice soon.
 4. **Can it go wrong in a way that is hard to see?** Several conditions that affect each other, ties, boundaries, or a
-   shortcut for speed. A single comparison or lookup needs a test, not a proof.
+   shortcut for speed. A single comparison or lookup needs a test, not a proof. The same holds if every possible case fits
+   in a table of about 16 lines that a person can check: test all of them.
 5. **Can its input be written as whole numbers, yes or no, and lists of these?** People and things become their numbers,
    roles become numbers, times become seconds. Decimals and free text do not fit.
 
@@ -75,14 +76,21 @@ Use exactly this form, because later steps read it. The table has one row for ev
 - <what the plan did not say, and the safer answer you took>
 ```
 
-One section for each part to prove, and none for the others.
+One section for each part to prove, and none for the others. If you assumed something about the other parts, or found a
+question that the plan leaves open there, end the file with a section `## Other assumptions` that lists it. Keep the
+column "Why" to one line.
 
 - **Template:** `--pure` for one function that must be right, `--lib` for several related ones, `--fast` only if the plan
   says that this calculation itself is slow or runs very often.
 - **Examples:** at least five, worked out by hand from the rule. Take the awkward cases: nothing at all, a tie, a value
   exactly on a boundary, and two conditions that pull in opposite directions. Then work each one out a second time. If you
   get another answer, or need something the rule does not say, repair the rule.
-- **Safer answer:** the one that shows less, allows less or changes less.
+- **Safer answer:** the one that shows less, allows less or changes less. It fills a gap in the plan. It adds no
+  restriction that the plan does not hint at: name such an idea as an assumption, and follow the plan.
+- **Assumptions:** put first the ones where another reading of the plan would give somebody a different answer, and say what
+  the other reading is.
+- **Parts that belong together:** one part for each question that the app asks. If one answer goes into another part, keep
+  two parts and say so under "The app must". Use `--lib` when the app asks several questions about the same data.
 - **If the app gets no answer from the proven part, it refuses the action.** It never guesses.
 
 ## 5. Check your own list
