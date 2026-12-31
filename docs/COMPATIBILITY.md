@@ -50,6 +50,12 @@ and sign-off** (`mil review`, the approval of the person who signs, `mil freeze`
 
 ## Release notes
 
+### 0.8.1 (not released yet)
+No file of an app has to change. Two checks are stricter for every app, because wrong programs passed without them: the
+whole program runs once with memory checks, and functions get numbers near the length of long arrays. If one of them fails,
+it has found an error in the C or C++: repair it, and use `mil improve --correct`. Consider adding very long input to your
+workload, as the starter now does. The workload is a signed file, so that needs a new signature.
+
 ### 0.8.0 (2026-12-30)
 Most of these changes close ways to pass an audit without earning it. They therefore apply to every app, whatever version
 it names. An app keeps its signature unless one of the first three points below makes you change a signed file.

@@ -29,7 +29,6 @@ The checks run in a sandbox, and this system does not let it start. The message 
 - **In Docker**, start the container with `--security-opt seccomp=unconfined --security-opt apparmor=unconfined`.
   `tools/mil-docker` does that.
 - **Inside another agent's sandbox**, such as Codex's, run `mil` outside it.
-- **`/run/user/<uid>` is missing** (a bare container): create that folder for your user.
 
 **`FAIL  lake: not on PATH. …`**
 Lean is not installed, or this shell does not find it. The message has the command that installs it. After that, open a
@@ -190,6 +189,11 @@ wrong, changing it needs a new signature.
 **`…: WRONG ANSWERS (seed …): …`**
 The finished program gave a wrong answer on the workload. If the C++ functions pass `mil native`, look at the code around
 them: reading input, printing, or a function that the program does not call.
+
+**`…: MEMORY ERROR in the whole program, on the workload's input …`**
+The program read or wrote memory that it must not, or did something that C++ leaves undefined, such as an overflow of a
+signed number. The answers may still be right by luck. The message names the kind of error and the line. Repair it before
+you go on; `mil improve --correct` keeps a repair even if it makes the program slower.
 
 **`inconclusive. With this much noise, only a gain above about …% would have shown`** or
 **`the first series won, the second did not: …`**

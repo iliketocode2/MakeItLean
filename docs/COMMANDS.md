@@ -63,7 +63,7 @@ The command to run while you work. It checks that
 - the spec is well formed and covers what you will sign;
 - the checks in `<App>/SpecCritic/` pass;
 - `TRUST.md` covers every requirement and cites proofs that exist;
-- the design is proven equal to the rule, and the proof rests on nothing unproven;
+- the design is proven to keep the contract that you sign, and the proof rests on nothing unproven;
 - the goal, if there is one, can be used;
 - the C and C++ parts, if there are any, match the rule (as `mil native` does).
 
@@ -74,7 +74,8 @@ Writes: `impl/<App>Sol/Holes.lean`, build output in `.lake/`, and `native/mil_na
 passes, else 1. Time: about a minute for an app without C or C++, two to three minutes for the starter.
 
 ### `mil judge [--paranoid] <app>/mil.json`
-Tries only the proof: is the design equal to the rule? It builds the design in the sandbox and gives it to Lean's
+Tries only the proof: does the design keep the contract, in most apps that it equals the rule? A contract that holds only
+under a condition gets a line `NOTE: … is proven only where: …`. It builds the design in the sandbox and gives it to Lean's
 comparator, an independent checker, on a temporary copy. `ACCEPTED` or `REJECTED` is the answer. `--paranoid` is the stricter mode that
 `mil audit` uses.
 
@@ -221,8 +222,8 @@ only from `mil audit`; `mil improve` shows two bars instead.
 
 | Short output | Full output | Meaning |
 |---|---|---|
-| `proven` | `proven: … is …` | which function was proven to be which function of the spec, for every input |
-| `tested` | `tested, not proven: …` | a C or C++ function or the bridge agreed with the spec on the inputs that were tried |
+| `proven` | `proven: … is …` | which function was proven to be which function of the spec, for every input that the contract covers. A `NOTE: … is proven only where: …` names the conditions |
+| `tested` | `tested, not proven: …` | a C or C++ function or the bridge agreed with the spec on the inputs that were tried. For the whole program these are the workload's |
 | `measured` | `measured, not proven: …` | the speed of the program, on this machine and your workload |
 
 **Planted bugs.** `12 of 13` means that the comparison noticed 12 of the 13 bugs that `mil` put into the code. Look at each
