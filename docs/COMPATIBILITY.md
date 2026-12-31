@@ -6,7 +6,7 @@ app, and how to upgrade. [CHANGELOG.md](../CHANGELOG.md) is the short list of wh
 MakeItLean is versioned so that an app keeps working when the framework moves on, and so that a
 change to what an audit requires is never silent.
 
-**Moving from 0.7.1 to 0.8.0?** Read [Action needed](#action-needed). `mil upgrade` is optional: 0.8.0 also audits apps that
+**Moving from 0.7.1 to 0.8.0 or 0.8.1?** Read [Action needed](#action-needed). `mil upgrade` is optional: 0.8.0 also audits apps that
 say 0.6.0, 0.7.0 or 0.7.1.
 
 ## Where versions live
@@ -50,7 +50,7 @@ and sign-off** (`mil review`, the approval of the person who signs, `mil freeze`
 
 ## Release notes
 
-### 0.8.1 (not released yet)
+### 0.8.1 (2026-12-31)
 No file of an app has to change. Two checks are stricter for every app, because wrong programs passed without them: the
 whole program runs once with memory checks, and functions get numbers near the length of long arrays. If one of them fails,
 it has found an error in the C or C++: repair it, and use `mil improve --correct`. Consider adding very long input to your

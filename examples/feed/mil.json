@@ -1,5 +1,5 @@
 {
-  "framework_version": "0.8.0",
+  "framework_version": "0.8.1",
   "kind": "pure",
   "spec_module": "Feed.Spec",
   "hole_files": [

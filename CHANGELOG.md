@@ -5,7 +5,7 @@ What is new in each version, newest first. If you already have an app,
 
 MakeItLean is a research prototype. Until 1.0, a minor version (0.x.0) can change what an audit requires.
 
-## 0.8.1 (not released yet)
+## 0.8.1 (2026-12-31)
 
 An independent review found wrong programs that passed the audit. These changes close those gaps.
 
