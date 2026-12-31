@@ -34,7 +34,8 @@ Prove a part only if all six answers are yes.
 6. **Is there a direct way to work out the answer?** Counting, adding, sorting, or going through a list are direct. "The best
    of all possible schedules, pairings or routes" is not: proving that nothing better exists can take weeks. Then prove the
    check instead of the search: "is this result allowed?" The app finds a result in any way it likes, asks the proven check
-   before it stores it, and refuses it if the answer is no. How good the results are is something to measure or test.
+   before it stores it, and refuses it if the answer is no. The search itself is then a part of its own under
+   "build normally", with tests of how good its results are.
 
 ## 3. Sort them
 - **prove**: six times yes. **At most three.** If more qualify, keep those where a mistake does the most harm, and
@@ -70,7 +71,7 @@ Use exactly this form, because later steps read it. The table has one row for ev
 - **Folder:** `rules/<short-name>`
 - **Template:** `--pure`, `--lib` or `--fast`
 - **Input:** <each value, its type and its range>
-- **Answer:** <type and range>
+- **Answer:** <type and range, and what comes back for input that contradicts itself>
 - **Rule:** <what the right answer is, in two to six plain sentences, for somebody who does not program>
 - **The app must:** <what to look up and pass on, what to do with the answer, and what must be one transaction>
 
@@ -91,6 +92,8 @@ column "Why" to one line.
   exactly on a boundary, and two conditions that pull in opposite directions. Then work each one out a second time, with a
   short throwaway script if you can run one, written from the rule and not from your answers. Do not keep the script. If you
   get another answer, or need something the rule does not say, repair the example or the rule.
+- **Input that contradicts itself,** such as a team that plays itself: the answer is "no" if the part answers yes or no, and
+  "no answer" otherwise.
 - **Safer answer:** the one that shows less, allows less or changes less. It fills a gap in the plan. It adds no
   restriction that the plan does not hint at: name such an idea as an assumption, and follow the plan.
 - **Assumptions:** put first the ones where another reading of the plan would give somebody a different answer, and say what
