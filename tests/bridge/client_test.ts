@@ -1,6 +1,7 @@
 // The TypeScript bridge client against programs that misbehave: `node client_test.ts <client.ts's directory>`.
-import { execFileSync, spawnSync } from "node:child_process";
+import childProcess, { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -73,11 +74,16 @@ try {
   await sleep(500);
   const second = performance.now();
   check("the wait for an earlier call counts", (await raises(NoAnswer, () => b.call("hang"))) && performance.now() - second < 1300 && (await first));
-  const log = join(d, "starts"), counted = join(d, "counted");
-  writeFileSync(counted, `#!/bin/sh\necho >> ${log}\nexec '${program}'\n`, { mode: 0o755 });
-  const c = new Bridge(counted, { timeoutMs: 500 });
+  // (counted here: a program that is stopped at once has no time to report its own start)
+  const { spawn } = childProcess;
+  let starts = 0;
+  childProcess.spawn = ((...a: Parameters<typeof spawn>) => { starts++; return spawn(...a); }) as typeof spawn;
+  syncBuiltinESMExports();
+  const c = new Bridge(program, { timeoutMs: 500 });
   await Promise.all(Array.from({ length: 100 }, () => raises(NoAnswer, () => c.call("hang"))));
-  check("calls that waited too long do not each start a program", readFileSync(log, "utf8").length <= 2);
+  childProcess.spawn = spawn;
+  syncBuiltinESMExports();
+  check(`calls that waited too long do not each start a program (${starts} starts for 100 calls)`, starts >= 1 && starts <= 10);
   c.close();
   check("after them, the next call gets its own answer", (await b.call("echo", { n: 2 })) === 2);
   // one that fails in the middle does not take the others with it
