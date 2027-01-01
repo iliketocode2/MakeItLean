@@ -33,6 +33,9 @@ import Mil.Upgrade
     mil oracle <app>/mil.json         write the model oracle mil generates (impl/<App>Impl/Oracle.lean)
     mil upgrade [--apply] <app>/mil.json
                                       move an app to this framework version (dry run by default)
+    mil report [--locks <file>] [<part's folder> …]
+                                      audit every part in rules/ and print one report for the project
+                                      (`--locks`: against the lock ids you kept, for a release)
     mil doctor                        is this machine ready? (each check: PASS, WARN or FAIL with the fix)
     mil --short <command> …          only the steps, the graphics and the verdict, as on a terminal (or MIL_OUTPUT=short)
     mil --verbose <command> …        the full output, as in a script (or MIL_OUTPUT=full)
@@ -63,7 +66,7 @@ def buildCmd (cfgPath : FilePath) (targets : List String) : IO Unit := do
   unless ← sol.pathExists do solution cfgPath
   implLake cfg base (#["build"] ++ targets.toArray)
 
-def usage : String := "usage: mil [--short|--verbose] <command>: init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|native|audit <mil.json> | build <mil.json> [target…] | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | bench <mil.json> [dir] | improve <mil.json> <idea> | improve --correct <mil.json> <why> | improve --restore <mil.json> | audit|check-lock --lock <id> <mil.json> | comparator [--paranoid] <impl_dir> <config.json>"
+def usage : String := "usage: mil [--short|--verbose] <command>: init [--fast|--pure|--lib] [--agent claude|codex] <AppName> <dir> | solution|judge|contract|check|check-lock|review|selftest|oracle|native|audit <mil.json> | build <mil.json> [target…] | upgrade [--apply] <mil.json> | doctor | --version | freeze <mil.json> <who> | judge --paranoid <mil.json> | audit --allow-unfrozen <mil.json> | bench <mil.json> [dir] | improve <mil.json> <idea> | improve --correct <mil.json> <why> | improve --restore <mil.json> | audit|check-lock --lock <id> <mil.json> | report [--locks <file>] [<folder>…] | comparator [--paranoid] <impl_dir> <config.json>"
 
 def help : String := "mil: make a program faster, and keep only the changes that are still right.
 
@@ -84,6 +87,7 @@ Sign it and audit it
   mil review <app>/mil.json                  write SPEC_REVIEW.md, the page to read before you sign
   mil freeze <app>/mil.json <your name>      sign the rule and the goal; prints the lock id to keep
   mil audit --lock <id> <app>/mil.json       every check, on a clean copy
+  mil report [--locks <file>]                audit every part in rules/, and print one report for the project
 Keep it up to date
   mil upgrade [--apply] <app>/mil.json       move an app to this version of MakeItLean
 
@@ -147,6 +151,9 @@ partial def main (args : List String) (asked : Option String := none) : IO UInt3
     | ["improve", "--correct", c, why] => benchCmd c (some why) none (correct := true)
     | ["improve", c, idea] => benchCmd c (some idea) none
     | ["check", c] => check c
+    | "report" :: r =>
+      let child ← IO.Process.spawn { cmd := "python3", args := #["-I", ((← milHome) / "tools" / "report.py").toString, (← IO.appPath).toString] ++ r.toArray }
+      return (← child.wait)
     | ["doctor"] => return (if ← doctor then 0 else 1)
     | ["upgrade", c] => upgrade c false
     | ["upgrade", "--apply", c] => upgrade c true

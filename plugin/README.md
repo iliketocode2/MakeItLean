@@ -31,6 +31,14 @@ were run through the finished program.
 Until you sign, the page says **NOT APPROVED**. To sign, type the command at the end of the page yourself; a hook stops agents
 from doing it. If a rule is wrong, say what should happen instead, and that part is built again.
 
+## The report
+`mil report` audits every part again and prints one page for the whole project: what is proven, what is tested, what was
+measured, and what nobody checked. It fails if any part fails. Before a release, run it with the lock ids that signing printed:
+
+```bash
+mil report --locks ~/my-lock-ids
+```
+
 ## What is in it
 | Folder | Contents |
 |---|---|

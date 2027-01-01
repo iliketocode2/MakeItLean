@@ -18,7 +18,7 @@ A few words come back on this page:
 | [develop](#develop) | `mil check`, `mil judge`, `mil build`, `mil native`, `mil selftest`, `mil contract`, `mil solution`, `mil oracle` |
 | [make it fast](#make-it-fast) | `mil improve`, `mil bench` |
 | [sign](#sign) | `mil review`, `mil freeze`, `mil check-lock` |
-| [audit before a release](#audit) | `mil audit` |
+| [audit before a release](#audit) | `mil audit`, `mil report` |
 | [maintain](#maintain) | `mil upgrade`, `mil comparator` |
 
 **About the times.** They come from one laptop and from small apps: the starter that `mil init --fast` creates, unless
@@ -179,6 +179,24 @@ shows and what it does not.
 Writes: `.lake/audited/`, with the programs that it built and their hashes in `SHA256SUMS`. **Ship those.** Each audit
 first deletes what an earlier one left there. Exit code: 0 for `AUDIT PASSED`, else 1. Time: two to four minutes for
 the starter; the Counter example, with its self-test, took about five.
+
+### `mil report [--locks <file>] [<part's folder> …]`
+One report for a project with several proven parts. Run it in the project's main folder: it runs `mil audit` on every folder
+in `rules/`, one after the other, and prints Markdown. `mil report > REPORT.md` keeps it.
+
+For each part it lists what is proven, what is tested and what was measured, in the words of the audit, and the programs to
+ship. At the end it says what nobody checked, such as whether the app calls the parts. It does not run the app's own tests.
+
+| It starts with | Meaning | Exit code |
+|---|---|---|
+| `PASSED` | every audit passes, and every part is signed with the lock id in your file | 0 |
+| `Signed, but not compared` | every audit passes and every part is signed; you gave no lock ids | 0 |
+| `NOT APPROVED` | every audit passes, and at least one part is not signed | 0 |
+| `FAILED` | an audit fails, a lock id is wrong or missing, or `rules/PICKS.md` names a part to prove that is not there | 1 |
+
+**For a release, and in CI, use `--locks`.** The file has one line for each part, `rules/<part> <lock id>`, and belongs outside
+the project. With it, an unsigned part also fails. Each audit's full output is in `rules/<part>/.lake/report.log`. Time: one to
+four minutes for each part.
 
 ## Maintain
 

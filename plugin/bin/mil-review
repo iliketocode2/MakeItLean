@@ -195,13 +195,20 @@ def state(p):
     return "NOT READY" if p["problems"] else "signed" if p["who"] else "NOT APPROVED"
 
 
+def missing(parts):
+    """The parts that rules/PICKS.md wants proven and that nobody built."""
+    there = {p["name"].casefold() for p in parts}
+    return [r[0] for r in picks()[0] if r[1] == "prove" and r[0].casefold() not in there]
+
+
 def page(parts):
     chosen, rest, other = picks()
-    states = [state(p) for p in parts]
+    gone = missing(parts)
+    states = [state(p) for p in parts] + ["NOT READY"] * len(gone)
     me = os.path.join(HERE, "mil-review")
     out = ["# What to read before you sign", "", f"Made on {time.strftime('%Y-%m-%d at %H:%M')}. A rule that changed after that cannot be signed from this page.", ""]
     if "NOT READY" in states:
-        out += ["**NOT READY.** At least one part fails its checks, so there is nothing to sign yet. See below.", ""]
+        out += ["**NOT READY.** At least one part is missing or fails its checks, so there is nothing to sign yet. See below.", ""]
     elif "NOT APPROVED" in states:
         out += ["**NOT APPROVED.** Every check passes, but a check cannot tell whether a rule is what you meant. That is what you decide "
                 "here. Until you sign, do not treat this as ready to release.", ""]
@@ -212,6 +219,7 @@ def page(parts):
     for p, s in zip(parts, states):
         n = len(re.findall(r"^[-*] ", p["sections"].get("Assumptions", ""), re.M))
         out.append(f"| {p['name']} | {s}{' by ' + p['who'] if s == 'signed' else ''} | {n or 'none'} |")
+    out += [f"| {n} | NOT READY: picked to be proven, and no part has this name | |" for n in gone]
     if chosen:
         out += ["", "**Why these parts:**", ""] + [f"- {n} ({t}): {w}" for n, t, w in chosen]
     if rest:
@@ -267,7 +275,9 @@ def write_page(folders):
         print(f"mil-review: {p['folder']}: {state(p)}")
         for x in p["problems"]:
             print(f"  {x}")
-    bad = any(p["problems"] for p in parts)
+    for n in missing(parts):
+        print(f"mil-review: \"{n}\" is to be proven (rules/PICKS.md), and no part has that name")
+    bad = bool(missing(parts)) or any(p["problems"] for p in parts)
     print(f"mil-review: wrote {PAGE}" + ("" if bad or all(p["who"] for p in parts) else ". NOT APPROVED: the user has not signed"))
     return 1 if bad else 0
 
@@ -277,7 +287,7 @@ def sign(who, folders):
         return f"there is no {PAGE} to sign: run mil-review first, and read it"
     text = read(PAGE)
     if "**NOT READY.**" in text:
-        return f"{PAGE} says NOT READY: a part fails its checks"
+        return f"{PAGE} says NOT READY: a part is missing or fails its checks"
     for f in folders:
         if not os.path.exists(f"{f}/mil.json"):
             return f"{f} is not a part (it has no mil.json)"
@@ -297,8 +307,8 @@ def sign(who, folders):
         m = re.search(r"Spec lock id: ([0-9a-f]{64})", out)
         if code or not m:
             return f"{f}: not signed: {last(out)}"
-        print(f"{f}: signed by {who}. Lock id, to keep outside the project:\n  {m.group(1)}")
-    print("Now run mil-review once more: it audits the signed parts and updates the page.")
+        print(f"{f}: signed by {who}. Lock id, to keep outside the project:\n  {f} {m.group(1)}")
+    print("Put those lines, one for each part, in a file outside the project: `mil report --locks <file>` is the check before a release.\nNow run mil-review once more: it audits the signed parts and updates the page.")
 
 
 def main(args):

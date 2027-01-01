@@ -114,6 +114,10 @@ def main():
         ok("**Problem" not in text and text.count("\n") < 130, "no problems, and short")
         ok('"fn"' not in text, "no raw requests on the page")
 
+        put(f"{proj}/rules/PICKS.md", "| Part | Treatment | Why |\n|---|---|---|\n| may delete | prove | hard |\n| Ranking | prove | hard |\n")
+        code, out = run()
+        ok(code == 1 and '"Ranking" is to be proven' in out and "may delete" not in out and "| Ranking | NOT READY" in shown() and "--sign" not in shown(), f"a picked part that is missing: {out}")
+
         # a page that promises something the program does not do
         for old, new, why in [("| a tie | `{\"fn\": \"f\", \"a\": 2, \"b\": 2}` | `false` |", "| a tie | `{\"fn\": \"f\", \"a\": 2, \"b\": 2}` | `true` |", "example 2"),
                               ("| `true` |\n| a tie", "| `1` |\n| a tie", "example 1: the page says 1"),
@@ -142,7 +146,7 @@ def main():
         run()
         code, out = run("--sign", "Ann", "rules/two/")
         ok(code == 0 and os.path.exists(f"{proj}/rules/two/spec.lock") and not os.path.exists(f"{proj}/rules/one/spec.lock"), "signs only the part named")
-        ok(re.search(r"rules/two: signed by Ann\..*\n  [0-9a-f]{64}", out), "prints the lock id")
+        ok(re.search(r"rules/two: signed by Ann\..*\n  rules/two [0-9a-f]{64}", out), "prints the lock id")
         ok(run()[0] == 0 and "| Part two | signed by Ann | 2 |" in shown() and "**NOT APPROVED.**" in shown(), "one of two signed: not approved")
         ok(run("--sign", "Ann")[0] == 0 and run()[0] == 0 and "**Signed.**" in shown() and "--sign" not in shown(), "both signed")
         ok(run("--sign", "Ann")[0] == 1, "signing twice is refused")

@@ -688,6 +688,7 @@ def audit (cfgPath : FilePath) (allowUnfrozen : Bool) (expected : Option String 
       proven := proven ++ ["NOT SIGNED: REQUIREMENTS.md. It is not in lock_files, so its text may have changed since the sign-off"]
     keepPrograms cfg copy base
     let rest ← uncheckedPrograms cfg copy
+    IO.println "what this audit shows:"  -- (for `tools/report.py`: nothing of the app runs after this)
     for l in proven do IO.println l
     if frozen then
       let id ← lockId copy

@@ -64,6 +64,7 @@ check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
 check 'tools_test:' python3 -I "$ROOT/tests/tools/tools_test.py"
 check 'plugin_test:' python3 -I "$ROOT/tests/plugin/plugin_test.py"
 check 'review_test:' python3 -I "$ROOT/tests/plugin/review_test.py"
+check 'report_test:' python3 -I "$ROOT/tests/tools/report_test.py"
 check 'pick_test:' python3 -I "$ROOT/tests/plugin/pick_test.py"
 
 fi
@@ -268,6 +269,13 @@ PY2
   check 'NOT APPROVED' bash -c "cd '$EXT/page' && MIL_HOME='$ROOT' '$ROOT/plugin/bin/mil-review'"
   grep -q '20,000 random requests' "$EXT/page/rules/REVIEW.md" || { echo "FAILED: the page does not say what was tested"; exit 1; }
   check 'signed by' bash -c "cd '$EXT/page' && MIL_HOME='$ROOT' '$ROOT/plugin/bin/mil-review' --sign ci-external-check"
+  # the report of the whole project, against the lock id that signing printed, and against another one
+  (cd "$EXT/page" && echo "rules/zextpure $(sha256sum < rules/zextpure/spec.lock | cut -c1-64)" > "$EXT/locks"
+   "$MIL" report --locks "$EXT/locks" > "$EXT/report.md") || { echo "FAILED: mil report"; cat "$EXT/report.md"; exit 1; }
+  grep -q '[*][*]PASSED' "$EXT/report.md" && grep -q '| signed by ci-external-check | 1 | 1 | none |' "$EXT/report.md" || { echo "FAILED: mil report says something else"; cat "$EXT/report.md"; exit 1; }
+  echo "rules/zextpure $(printf '0%.0s' {1..64})" > "$EXT/locks"
+  if (cd "$EXT/page" && "$MIL" report --locks "$EXT/locks" > "$EXT/report.md") || ! grep -q '[*][*]FAILED' "$EXT/report.md"; then echo "FAILED: mil report took a wrong lock id"; exit 1; fi
+  echo "mil report: PASSED with the signed-off id, FAILED with another"
   check 'mil-audit' tests/bridge/ci.py "$EXT/repo/rules/zextpure" "$(grep -oE '[0-9a-f]{64}' "$EXT/frozen" | head -1)"
   unset MIL_GIT_URL MIL_GIT_REV GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 fi

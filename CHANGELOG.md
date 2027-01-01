@@ -9,6 +9,8 @@ MakeItLean is a research prototype. Until 1.0, a minor version (0.x.0) can chang
 
 - **A plug-in for Claude Code** (`plugin/`): describe a project, and it picks the parts worth proving, builds them with the app,
   and asks for one review at the end. See [plugin/README.md](plugin/README.md).
+- **`mil report`** audits every part in `rules/` and prints one report for the project. It keeps proven, tested and measured apart,
+  says what nobody checked, and fails if any part fails. `--locks <file>` compares all lock ids, for a release.
 - **Proven parts can be called from TypeScript.** `mil init --pure` and `--lib` also write `bridge/client.ts`, which needs no
   packages. [docs/INTEGRATION.md](docs/INTEGRATION.md) has examples for TypeScript and Django, the time a call takes, and test
   cases for a client in another language. An app that you already have works as before; copy the file from `templates/bridge/`.

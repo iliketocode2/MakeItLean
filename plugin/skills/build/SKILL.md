@@ -64,6 +64,9 @@ For each part under "prove" in `rules/PICKS.md`:
    - the two or three assumptions that would change most if they are wrong;
    - what did not work, and what nobody checked.
 
+For a summary of the whole project (what is proven, tested, measured and not checked), run `mil report > rules/REPORT.md`. It runs
+every audit again, so do it when the user asks for it or after they signed.
+
 Only the user signs. Do not run `mil freeze` or `mil-review --sign`, and do not call the project ready to release before the page
 says that every part is signed.
 
@@ -71,4 +74,5 @@ says that every part is signed.
 - **"This rule is wrong":** start again with the spec author for that part, with the user's words, and go through all five
   roles. Then run `mil-review` again. The other parts stay as they are.
 - **The part is already signed:** its files are locked. Ask the user to move its `spec.lock` away first.
-- **They signed:** run `mil-review` once more, and say what the page says now.
+- **They signed:** run `mil report > rules/REPORT.md`, and say what it says. Without the lock ids it cannot tell whose signature it
+  is: remind the user to run `mil report --locks <file>` with the ids they kept, before a release.

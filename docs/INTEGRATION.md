@@ -268,6 +268,9 @@ off.** The lock id needs care too: **anyone who can push to the repository can c
 for write access). If an agent has a token with that access, compare the lock id in the log with the one you kept, or keep
 the variable in a GitHub environment, which only repository administrators can change.
 
+With several parts in `rules/`, `mil report --locks <file>` checks all of them at once and prints one report
+([COMMANDS.md](COMMANDS.md#audit)).
+
 Some things to expect:
 
 - Pull requests from forks get no repository variables on GitHub, so their check fails until someone with access pushes the
