@@ -15,7 +15,8 @@ claude --plugin-dir ~/MakeItLean/plugin --add-dir ~/MakeItLean
 ```
 
 `--add-dir` lets the roles read the framework's instructions, which are outside your project. Without it, Claude Code asks you
-about those files. It also asks before it runs `mil`, unless you allow `Bash(mil *)`.
+about those files. It also asks before it runs `mil`, unless you allow
+`Bash(mil *)`, `Bash(mil-home)` and `Bash(mil-review)`. Signing stays blocked for agents in any case.
 
 Ask for a plan of a new project and approve it. The plug-in starts by itself after that. You can also start a step yourself:
 

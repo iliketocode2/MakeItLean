@@ -107,7 +107,7 @@ def main():
         code, out = run()
         text = shown()
         ok(code == 0 and "the user has not signed" in out, f"all well, unsigned: {out}")
-        for want in ("**NOT APPROVED.**", "| May delete | NOT APPROVED | 2 |", "Yes if a is less than b.", "- A tie is a no.", "20,000 random",
+        for want in ("Made on 20", "**NOT APPROVED.**", "| May delete | NOT APPROVED | 2 |", "Yes if a is less than b.", "- A tie is a no.", "20,000 random",
                      "less \\| smaller", "| 5 | a word | `refused` |", "and 1 technical details", "- May delete (prove): hard", "- Feed (measure): the query", "app's own tests:** Login.",
                      "Posts stay forever.", "gave this answer", "--sign"):
             ok(want in text, f"the page has: {want}")

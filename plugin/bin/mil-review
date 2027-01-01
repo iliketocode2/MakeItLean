@@ -8,7 +8,7 @@
 Run it in the project's main folder. What the page says about a part is what this command saw: it runs the audit itself and
 sends every worked example to the program that the audit built. Exit 0: every part passes, signed or not. Exit 1: one does not.
 """
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 MIL = os.path.join(HERE, "mil")
@@ -199,7 +199,7 @@ def page(parts):
     chosen, rest, other = picks()
     states = [state(p) for p in parts]
     me = os.path.join(HERE, "mil-review")
-    out = ["# What to read before you sign", ""]
+    out = ["# What to read before you sign", "", f"Made on {time.strftime('%Y-%m-%d at %H:%M')}. A rule that changed after that cannot be signed from this page.", ""]
     if "NOT READY" in states:
         out += ["**NOT READY.** At least one part fails its checks, so there is nothing to sign yet. See below.", ""]
     elif "NOT APPROVED" in states:

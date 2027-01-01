@@ -53,8 +53,10 @@ For each part under "prove" in `rules/PICKS.md`:
 
 ## 4. Ask for the one review
 1. Run the app's tests.
-2. Run `mil-review` in the project's main folder. It audits every part, runs the worked examples, and writes
+2. Run `mil-review` in the project's main folder, by that name alone and not by its path, so that the user's permission for it
+   applies. It audits every part, runs the worked examples, and writes
    `rules/REVIEW.md`. If it says NOT READY, repair the cause and run it again, as far as rule 4 above allows.
+   If you cannot run it, say first of all that the page is missing or outdated, and give the user the command.
 3. Finish with a short message to the user:
    - what you built, and how to start it;
    - that the rules are **not approved yet**, and that `rules/REVIEW.md` is the page to read;
