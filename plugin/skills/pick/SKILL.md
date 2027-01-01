@@ -54,7 +54,8 @@ in one transaction. Say so under "The app must".
 If nothing qualifies, say that plainly. It is a good result, and it saves the user hours.
 
 ## 4. Write `rules/PICKS.md`
-Use exactly this form, because later steps read it. The table has one row for every part.
+Use exactly this form, because later steps read it. The table has one row for every part. Give each part a name of two to
+six words, and put the rest under "Why": the heading of its section repeats that name word for word.
 
 ```markdown
 # What is worth proving
@@ -67,7 +68,7 @@ Use exactly this form, because later steps read it. The table has one row for ev
 | <part> | measure | <one line: what to measure> |
 | <part> | build normally | <one line> |
 
-## <Part, as in the table>
+## <the same name as in the table>
 - **Folder:** `rules/<short-name>`
 - **Template:** `--pure`, `--lib` or `--fast`
 - **Input:** <each value, its type and its range>
@@ -90,7 +91,8 @@ column "Why" to one line.
   says that this calculation itself is slow or runs very often.
 - **Examples:** at least five, worked out by hand from the rule. Take the awkward cases: nothing at all, a tie, a value
   exactly on a boundary, and two conditions that pull in opposite directions. Then work each one out a second time, with a
-  short throwaway script if you can run one, written from the rule and not from your answers. Do not keep the script. If you
+  short throwaway script if you can run one, written from the rule and not from your answers. Run it as a single
+  `python3 -` command and save it nowhere. If you
   get another answer, or need something the rule does not say, repair the example or the rule.
 - **Input that contradicts itself,** such as a team that plays itself: the answer is "no" if the part answers yes or no, and
   "no answer" otherwise.
