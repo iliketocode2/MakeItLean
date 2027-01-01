@@ -585,7 +585,9 @@ def bridge (cfg : Config) (base : FilePath) : IO (List String) := do
   let lakefile ← own "lakefile.lean"
   unless lakefileLines (← IO.FS.readFile (dir / "lakefile.lean")) == lakefileLines lakefile do
     die s!"bridge: {dir}/lakefile.lean declares something else than the one `mil init` writes for {specRoot cfg}, so `mil`'s test cannot tell what it would be testing. Restore it (templates/bridge/lakefile.lean); other programs belong in a package of their own"
-  for f in ["lakefile.lean", "Serve.lean", "client.py", "test.py"] do
+  -- (an app made before there was a client.ts needs none)
+  let clients := if ← (dir / "client.ts").pathExists then ["client.py", "client.ts"] else ["client.py"]
+  for f in ["lakefile.lean", "Serve.lean", "test.py"] ++ clients do
     let mine ← own f
     let theirs ← if ← (dir / f).pathExists then IO.FS.readFile (dir / f) else Pure.pure ""
     unless f == "lakefile.lean" || theirs == mine do IO.println s!"NOTE: bridge/{f} is not the one of this version of mil: the audit uses mil's"

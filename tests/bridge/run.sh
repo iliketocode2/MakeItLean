@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# tests/bridge/run.sh <app>: an app fresh from `mil init --lib` or `--pure`. Its bridge must pass its
-# own test, and that test must fail for each bug planted here. Changes the app's bridge/ and restores it.
+# tests/bridge/run.sh <app>: an app fresh from `mil init --lib` or `--pure`. Both clients must pass their
+# tests. Its bridge must pass its own test, and that test must fail for each bug planted here. Changes the app's bridge/ and restores it.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$1/bridge"
+node -e 'process.exit(+process.versions.node.split(".")[0] >= 24 ? 0 : 1)' 2>/dev/null || { echo "FAILED: the TypeScript client's tests need Node.js 24 or later on PATH"; exit 1; }
 python3 -I "$HERE/client_test.py" "$PWD"
+node "$HERE/client_test.ts" "$PWD"
 lake build >/dev/null 2>&1 || { lake build 2>&1 | tail -20; exit 1; }
 python3 test.py --runs 3000
 
-OUT="$(mktemp)"; trap 'rm -f "$OUT"' EXIT
+OUT="$(mktemp)"; trap 'rm -f "$OUT" "$OUT.ts"' EXIT
 planted=0
 # plant <file> <old> <new> <what the test must say> [<file> <old> <new>]
 plant() {
@@ -33,6 +35,15 @@ SPEC=$(sed -n 's/^import \(.*\)Sol[.]Holes$/\1/p' Main.lean)
 printf '%s\n' '[' '5' 'null' '' '{"fn":"functions","id":"x"}' | .lake/build/bin/*-bridge >"$OUT"
 [ "$(grep -c '"error"' "$OUT")" = 4 ] && tail -1 "$OUT" | grep -q '"id":"x","ok":\[\[' || { echo "FAILED: the raw protocol"; cat "$OUT"; exit 1; }
 if grep -q '"maxOf"' Main.lean; then
+  # both clients, on the program itself: a large number comes back exact, and a missing field is refused
+  cat > "$OUT.ts" <<'TS'
+const { Bridge, Refused } = await import(process.argv[2] + "/client.ts");
+const b = new Bridge(process.argv[3]!);
+if ((await b.call("maxOf", { a: 3, b: 10n ** 30n + 1n })) !== 10n ** 30n + 1n) throw new Error("a large number");
+if (!(await b.call("maxOf", { a: 3 }).catch((e: unknown) => e) instanceof Refused)) throw new Error("a missing field");
+console.log("client.ts on the program itself: ok");
+TS
+  node "$OUT.ts" "$PWD" "$(echo "$PWD"/.lake/build/bin/*-bridge)" || { echo "FAILED: client.ts on the program itself"; exit 1; }
   # a decimal is refused by the program too, whatever the client does
   echo '{"fn":"maxOf","a":3,"b":5.5}' | .lake/build/bin/*-bridge | grep -q '^{"error"' || { echo "FAILED: a decimal was accepted"; exit 1; }
   # right on both worked examples, wrong on big numbers

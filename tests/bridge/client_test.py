@@ -1,29 +1,11 @@
 """The bridge client against programs that misbehave: `client_test.py <client.py's directory>`."""
-import os, signal, sys, tempfile, threading, time, warnings
+import json, os, signal, sys, tempfile, threading, time, warnings
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
+HERE = os.path.dirname(os.path.abspath(__file__))
 from client import Bridge, NoAnswer, Refused
 
-PROGRAM = """#!/usr/bin/env python3
-import json, sys, time
-for line in sys.stdin:
-    r = json.loads(line)
-    f = r["fn"]
-    if f == "hang": time.sleep(60)
-    if f == "crash": sys.exit(3)
-    if f == "half": sys.stdout.write('{"ok": 1'); sys.stdout.flush(); sys.exit(0)
-    if f == "garbage": print("Segmentation fault", flush=True); continue
-    if f == "refuse": print(json.dumps({"error": "no", "id": r["id"]}), flush=True); continue
-    if f == "number": print(5, flush=True); continue
-    if f == "neither": print(json.dumps({"id": r["id"]}), flush=True); continue
-    if f == "both": print(json.dumps({"id": r["id"], "ok": 1, "error": "no"}), flush=True); continue
-    if f == "nobody's": print(json.dumps({"ok": 1}), flush=True); continue
-    if f == "twice": print(json.dumps({"id": r["id"], "ok": 1}), flush=True); time.sleep(0.05)
-    if f == "slow": time.sleep(0.01)
-    if f == "second": time.sleep(0.4)
-    print(json.dumps({"id": r["id"], "ok": r.get("n")}), flush=True)
-"""
 passed = 0
 warnings.filterwarnings("ignore", category=DeprecationWarning)  # forking with threads is the point
 
@@ -40,18 +22,24 @@ def raises(kind, f):
     return False
 
 
-with tempfile.TemporaryDirectory() as d:
-    program = os.path.join(d, "program")
-    with open(program, "w") as f: f.write(PROGRAM)
-    os.chmod(program, 0o755)
-    b = Bridge(program, timeout=1.0)
-    check("an answer", b.call("echo", n=10**40) == 10**40)
-    check("a refusal", raises(Refused, lambda: b.call("refuse")))
-    for fn in ("hang", "crash", "half", "garbage", "number", "neither", "both", "nobody's"):
+KINDS = {"refused": Refused, "no answer": NoAnswer}
+
+
+def shared(b):
+    """The cases every client must pass, whatever its language. After each, the next call gets its own answer."""
+    for name, fn, n, want in json.load(open(os.path.join(HERE, "cases.json")))["cases"]:
         start = time.monotonic()
-        check(f"{fn}: no answer is an error", raises(NoAnswer, lambda: b.call(fn)))
-        check(f"{fn}: reported in time", time.monotonic() - start < 5)
-        check(f"{fn}: the next call gets its own answer", b.call("echo", n=7) == 7)
+        if want == "the same": ok = b.call(fn, n=n) == n
+        else: ok = raises(KINDS[want], lambda: b.call(fn, n=n))
+        check(f"{name}: {want}", ok)
+        check(f"{name}: reported in time", time.monotonic() - start < 5)
+        check(f"{name}: the next call gets its own answer", b.call("echo", n=7) == 7)
+
+
+with tempfile.TemporaryDirectory() as d:
+    program = os.path.join(HERE, "program.py")
+    b = Bridge(program, timeout=1.0)
+    shared(b)
     # a line too many: never taken for the next call's answer
     b.call("twice", n=1); time.sleep(0.2)
     check("an extra line is nobody's answer", raises(NoAnswer, lambda: b.call("echo", n=8)) and b.call("echo", n=8) == 8)

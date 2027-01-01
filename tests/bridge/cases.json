@@ -1,0 +1,26 @@
+{
+  "about": "What every bridge client must do, in any language. Each case: its name, the function to call in program.py, the value of its field n, and what must come out. Use a timeout of 1 second. After every case, echo with n = 7 must give 7.",
+  "cases": [
+    ["a whole number", "echo", 5, "the same"],
+    ["a negative number", "echo", -3, "the same"],
+    ["the largest number JavaScript keeps exact", "echo", 9007199254740991, "the same"],
+    ["one it would round", "echo", 9007199254740993, "the same"],
+    ["a very large number", "echo", 10000000000000000000000000000000000000000, "the same"],
+    ["large numbers in a list", "echo", [1, [-9007199254740993, 18446744073709551615]], "the same"],
+    ["text", "echo", "Zoë \"said\"\n\\ 日本 🎉", "the same"],
+    ["false", "echo", false, "the same"],
+    ["null", "echo", null, "the same"],
+    ["empty lists and objects", "echo", [[], {}], "the same"],
+    ["an object", "echo", {"a": [true, {"b": 0}]}, "the same"],
+    ["a refusal", "refuse", 1, "refused"],
+    ["a program that hangs", "hang", 1, "no answer"],
+    ["a program that crashes", "crash", 1, "no answer"],
+    ["half an answer", "half", 1, "no answer"],
+    ["a line that is not JSON", "garbage", 1, "no answer"],
+    ["a bare number", "number", 1, "no answer"],
+    ["neither ok nor error", "neither", 1, "no answer"],
+    ["both ok and error", "both", 1, "no answer"],
+    ["an answer without the request's id", "nobody's", 1, "no answer"],
+    ["an answer with another request's id", "another's", 1, "no answer"]
+  ]
+}

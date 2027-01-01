@@ -24,7 +24,7 @@ echo '{"fn": "maxOf", "a": 3, "b": 5, "id": 1}' | .lake/build/bin/jobSplit-bridg
 {"id":1,"ok":5}
 ```
 
-From Python, copy `bridge/client.py` into your application. It needs only the standard library.
+From Python, copy `bridge/client.py` into your application; from TypeScript, `bridge/client.ts`. Neither needs a package.
 ```python
 from client import Bridge
 
@@ -98,7 +98,18 @@ When you review the bridge, look for these:
 
 ## 3. Call it from your application
 
-In Python, with a function `splitJobs` of your own:
+| Your application | What to do |
+|---|---|
+| Python, with Django, Flask or nothing | copy `bridge/client.py`: [Python](#python), [Django](#django) |
+| TypeScript or JavaScript on Node.js | copy `bridge/client.ts`: [TypeScript](#typescript) |
+| anything else | write a small client, and test it with our cases: [another language](#in-another-language) |
+
+**No answer means no.** If the program is missing, refuses the request or takes too long, the application refuses the action
+and logs it. It never guesses, and it has no second version of the rule.
+
+The examples below use a function `splitJobs` and a function `canSee` of your own.
+
+### Python
 ```python
 from client import Bridge, NoAnswer, Refused
 
@@ -113,10 +124,68 @@ except NoAnswer:   # the program crashed, was busy or took too long: retry, or s
 ```
 Calls take turns, and `timeout` covers the wait. If many threads call at once, create several `Bridge` objects.
 
-Four habits matter more than the code:
+### Django
+Keep one `Bridge` in a module. Django's web servers start several worker processes, and the client gives each its own program.
+```python
+# settings.py
+VISIBILITY_PROGRAM = os.environ.get("VISIBILITY_PROGRAM", BASE_DIR / "rules/visibility/.lake/audited/visibility-bridge")
 
-- **Decide what happens without an answer.** Often the best is to stop and report it. Falling back to an older, unproven
-  calculation brings that calculation's bugs back without anyone noticing.
+# posts/rules.py
+import logging
+from django.conf import settings
+from .client import Bridge, NoAnswer, Refused
+
+_visibility = Bridge(str(settings.VISIBILITY_PROGRAM), timeout=2.0)
+
+def can_see(**facts) -> bool:
+    try:
+        return _visibility.call("canSee", **facts) is True
+    except (NoAnswer, Refused):
+        logging.getLogger(__name__).exception("no answer about a post: not shown")
+        return False
+
+# posts/views.py
+def post(request, pk):
+    with transaction.atomic():    # one consistent view of the facts
+        post = get_object_or_404(Post, pk=pk)
+        allowed = can_see(viewer=request.user.pk or 0, author=post.author_id, hidden=post.hidden)
+    if not allowed: raise Http404
+    return render(request, "post.html", {"post": post})
+```
+With most databases' default settings, `atomic()` alone does not make several reads agree with each other. If the facts must come from the
+same moment, use one query, lock the rows (`select_for_update`), or raise the isolation level. In an `async` view, call
+`await sync_to_async(can_see)(…)`: the client waits, and would hold up every other request.
+
+### TypeScript
+```ts
+import { Bridge, NoAnswer, Refused } from "./client.ts";
+
+const visibility = new Bridge(process.env.VISIBILITY_PROGRAM!, { timeoutMs: 2000 });
+
+export async function canSee(facts: { viewer: number; author: number; hidden: boolean }): Promise<boolean> {
+  try {
+    return (await visibility.call("canSee", facts)) === true;
+  } catch (e) {
+    if (!(e instanceof NoAnswer || e instanceof Refused)) throw e;    // a bug in this code
+    console.error("no answer about a post: not shown", e);
+    return false;
+  }
+}
+```
+It works with any Node.js framework (Express, Fastify, a Next.js server), but not in the browser or on an "edge" runtime, which
+cannot start programs. On a service that runs each request on its own, the program starts again for each new instance.
+
+- **Compare with `=== true`.** A forgotten `await` gives a promise, and `if (promise)` is always true.
+- **A whole number above 2^53 is a `bigint`,** in requests and in answers, because JavaScript would round it. Database ids can be
+  that large. The client refuses to send a number that may already be rounded.
+- Node.js 24 runs the file as it is. Your own build (`tsc`, `esbuild`, …) can compile it for older versions. Large numbers in
+  answers need Node.js 22 or later; before that, such an answer is an error, never a rounded number.
+- Calls take turns. For more at once, create several `Bridge` objects.
+
+### Four habits that matter more than the code
+
+- **Decide what the user sees without an answer.** Falling back to an older, unproven calculation brings that calculation's
+  bugs back without anyone noticing.
 - **Recheck what is cheap to check**, such as `sum(shares) == 825`. It catches the wrong field being sent.
 - **If you will need the same answer later, store it.** After the rule changes, computing it again gives another answer.
 - **Convert at the edge.** Turn decimals into whole numbers of a smaller unit once, before the call, with a rounding rule
@@ -133,6 +202,22 @@ The protocol is one JSON object per line each way. A client must:
 5. send whole numbers, never a decimal point. The program refuses `10.5`, but `1e3` is a whole number to it.
 
 An answer is `{"ok": …}` or, for a refused request, `{"error": "…"}`, each with the `id` you sent.
+
+`client.py` is a good model to copy from (about 100 lines). Then **test your client with the cases that ours must pass.** They
+are in the MakeItLean checkout: `tests/bridge/program.py` is a program that hangs, crashes and answers wrongly on request, and
+`tests/bridge/cases.json` lists what your client must make of each.
+
+### How long a call takes
+Measured on a laptop, with a rule about who sees which post (your times will differ):
+
+| | Time |
+|---|---|
+| Start the program and get the first answer | about 30 ms, once |
+| One decision, from TypeScript | 0.07 ms (99 of 100 within 0.4 ms) |
+| One decision, from Python | 0.16 ms (99 of 100 within 0.8 ms) |
+| A page chosen from 1,000 posts, without a client | 0.5 ms |
+
+The program used about 70 MB of memory. Each worker process of a web server starts its own, so 8 workers use up to 560 MB.
 
 ## A fast program in C or C++
 

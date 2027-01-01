@@ -144,7 +144,8 @@ if [ $QUICK -eq 0 ] && part fresh; then
   check 'ACCEPTED' "$MIL" judge "$PAPP/mil.json"
   check 'Frozen' "$MIL" freeze "$PAPP/mil.json" ci-template-check
   check 'Trust gate|AUDIT' "$MIL" audit "$PAPP/mil.json"
-  check 'client_test|bridge' tests/bridge/run.sh "$PAPP"
+  check 'client_test|bridge|client' tests/bridge/run.sh "$PAPP"
+  check 'planted' python3 -I tests/bridge/client_mutants.py
 
   step "8c. Staged judge: a planted sorry is REJECTED; two apps judged in parallel; no root workspace"
   python3 -I - "$PAPP/impl/fill.json" <<'PY'

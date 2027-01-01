@@ -5,6 +5,14 @@ What is new in each version, newest first. If you already have an app,
 
 MakeItLean is a research prototype. Until 1.0, a minor version (0.x.0) can change what an audit requires.
 
+## Not released yet
+
+- **A plug-in for Claude Code** (`plugin/`): describe a project, and it picks the parts worth proving, builds them with the app,
+  and asks for one review at the end. See [plugin/README.md](plugin/README.md).
+- **Proven parts can be called from TypeScript.** `mil init --pure` and `--lib` also write `bridge/client.ts`, which needs no
+  packages. [docs/INTEGRATION.md](docs/INTEGRATION.md) has examples for TypeScript and Django, the time a call takes, and test
+  cases for a client in another language. An app that you already have works as before; copy the file from `templates/bridge/`.
+
 ## 0.8.1 (2026-12-31)
 
 An independent review found wrong programs that passed the audit. These changes close those gaps.

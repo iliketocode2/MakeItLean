@@ -43,8 +43,9 @@ For each part under "prove" in `rules/PICKS.md`:
    the same point, leave the part as it is and go on. The review page will say NOT READY, and you explain why.
 
 ## 3. Connect them
-- `mil-home` prints where MakeItLean is. Its `docs/INTEGRATION.md` says how an app calls a part. Python has a client,
-  `bridge/client.py`. For another language, follow the section "In another language".
+- `mil-home` prints where MakeItLean is. Its `docs/INTEGRATION.md` says how an app calls a part. Copy the client into the
+  app: `bridge/client.py` for Python (with a Django example there), `bridge/client.ts` for TypeScript and JavaScript on Node.js.
+  For another language, follow the section "In another language", and test your client with the cases it names.
 - Do what the part's `REQUIREMENTS.md` says under "The app must", including what has to be one transaction.
 - Call the program in `rules/<part>/.lake/audited/`, which the audit leaves there, and make its path a setting.
 - **No answer means no.** If the program is missing, refuses the request or takes too long, the app refuses the action and logs
