@@ -71,7 +71,7 @@ six words, and put the rest under "Why": the heading of its section repeats that
 ## <the same name as in the table>
 - **Folder:** `rules/<short-name>`
 - **Template:** `--pure`, `--lib` or `--fast`
-- **Input:** <each value, its type and its range>
+- **Input:** <each value, its type and its range; for a list, how long it gets in this app>
 - **Answer:** <type and range, and what comes back for input that contradicts itself>
 - **Rule:** <what the right answer is, in two to six plain sentences, for somebody who does not program>
 - **The app must:** <what to look up and pass on, what to do with the answer, and what must be one transaction>

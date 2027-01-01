@@ -16,7 +16,8 @@ PAGE = "rules/REVIEW.md"
 SECTIONS = ("The rule", "Worked examples", "Assumptions", "The app must")
 FORM = """# <Part, as in rules/PICKS.md>
 
-Write for the user, who knows what the app is for but may not program.
+Write for the user, who knows what the app is for but may not program. The first four sections are shown on one short page, so
+keep names of fields, number ranges and the format of requests out of them: those go under "Details".
 
 ## The rule
 <What the right answer is, in two to six plain sentences. Everything that the Lean rule does is said here, and nothing else.>
@@ -26,16 +27,22 @@ Write for the user, who knows what the app is for but may not program.
 |---|---|---|
 | <what happens, and why this is the answer, in plain words> | `{"fn": "<function>", "<field>": <value>}` | `<the answer as JSON, or refused>` |
 
-<At least five. Take those of rules/PICKS.md and the awkward cases: nothing at all, a tie, a value exactly on a boundary, two
+<Five to twelve, with small numbers and short lists; longer ones belong in `bridge/cases.py`. The page shows the situation and
+the answer, so the situation must make sense without the request. Take those of rules/PICKS.md and the awkward cases: nothing at all, a tie, a value exactly on a boundary, two
 conditions that pull in opposite directions, and input that must be refused. The request is the exact line that the program
 gets: `mil-review` sends it and compares the answer.>
 
 ## Assumptions
-- <What the plan did not say, the answer you took, and what the other answer would change. The ones that matter most first.
-  Write "None." if there are none.>
+- <What the plan did not say, the answer you took, and what the other answer would change. One or two sentences each, the ones
+  that matter most first. Only those where the other answer would change what somebody sees, may do, gets or loses in normal
+  use. When in doubt, put it here. Write "None." if there are none.>
 
 ## The app must
 - <What to look up and pass on, what to do with the answer, and what must be one transaction.>
+
+## Details
+- <The fields and their ranges, what is refused, and assumptions about input that the app never sends. The page says how many
+  lines are here, and links to them.>
 
 ## Requirements
 - **R1. <name>.** <One line each. TRUST.md says for every one of them how it was checked.>
@@ -222,10 +229,10 @@ def page(parts):
             out += ["These were **not** run for this page.", ""]
         elif not p["problems"]:
             out += ["Each request was sent to the finished program just now, and it gave this answer.", ""]
-        out += ["| | Situation | Request | Answer |", "|---|---|---|---|"]
+        out += ["| | Situation | Answer |", "|---|---|---|"]
         for i, r in enumerate(p["examples"]):
             r = [c.replace("|", "\\|") for c in (*r, "", "", "")[:3]]
-            out.append(f"| {i + 1} | {r[0]} | `{r[1]}` | `{r[2]}` |")
+            out.append(f"| {i + 1} | {r[0]} | `{r[2] if len(r[2]) <= 60 else r[2][:57] + '...'}` |")
         out += ["", "### The app must", "", sec.get("The app must", "(missing)")]
         out += ["", "### How sure is this?", ""]
         if p["problems"]:
@@ -238,8 +245,11 @@ def page(parts):
                     "data and obeys the answer."]
         if p["digest"]:
             n = read(f"{p['folder']}/SPEC_REVIEW.md").count("\n")
-            out += ["", f"Left out here: the Lean version itself and the planted mistakes it rejects. They are in "
-                    f"[SPEC_REVIEW.md]({os.path.relpath(p['folder'], 'rules')}/SPEC_REVIEW.md) ({n} lines). Hash of this rule: `{p['digest']}`"]
+            here, details = os.path.relpath(p["folder"], "rules"), len(re.findall(r"^[-*] ", sec.get("Details", ""), re.M))
+            out += ["", "Left out here, and also covered by your signature:", "",
+                    f"- the exact request of every example, and {details} technical details: [REQUIREMENTS.md]({here}/REQUIREMENTS.md)",
+                    f"- the Lean version itself and the planted mistakes it rejects: [SPEC_REVIEW.md]({here}/SPEC_REVIEW.md) ({n} lines)",
+                    "", f"Hash of this rule: `{p['digest']}`"]
     todo = [p["folder"] for p, s in zip(parts, states) if s == "NOT APPROVED"]
     if todo and "NOT READY" not in states:
         out += ["", "## To approve", "", "Type this yourself in a terminal, in the project's main folder, with your own name. In Claude Code, put `! ` "

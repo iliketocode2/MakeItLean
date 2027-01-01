@@ -25,16 +25,17 @@ background.
 For each part under "prove" in `rules/PICKS.md`:
 
 1. Create it: `mil init <template> <Name> rules/<part>`, with the template from the file and a name of letters and digits.
+   Leave out `--agent`: the plug-in brings the roles itself.
 2. Start these agents, one after the other. Give each the folder, the name of the part in `rules/PICKS.md`, and what the one
    before it reported. They know their jobs; do not repeat the instructions.
 
    | Agent | What you ask for |
    |---|---|
    | `makeitlean:mil-spec-author` | `REQUIREMENTS.md` in the form that `mil-review --form` prints, the rule in Lean, and `bridge/Check.lean` and `bridge/cases.py` |
-   | `makeitlean:mil-spec-critic` | planted mistakes that the rule must reject, and every place where the Lean rule and the plain text say different things |
-   | `makeitlean:mil-implementer` | the code and `bridge/Main.lean` |
+   | `makeitlean:mil-spec-critic` | planted mistakes that the rule must reject, every place where the Lean rule and the plain text say different things, and every assumption under "Details" that the user should decide |
+   | `makeitlean:mil-implementer` | the code and `bridge/Main.lean`. Tell it how long the lists get in this app: if they can be long, copying the rule is not enough, and the time may not grow with the square of the length |
    | `makeitlean:mil-prover` | the proof, until `mil judge` prints ACCEPTED |
-   | `makeitlean:mil-auditor` | `TRUST.md`, until `mil audit --allow-unfrozen` passes |
+   | `makeitlean:mil-auditor` | `TRUST.md`, until `mil audit --allow-unfrozen` passes, and the time for the longest input |
 
 3. Each role can write only its own files. If one reports that another's file is wrong, send that to the role that owns it,
    and then continue from there.

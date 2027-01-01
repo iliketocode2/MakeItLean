@@ -52,6 +52,9 @@ Yes if a is less than b.
 
 ## The app must
 - Obey.
+
+## Details
+- a and b are whole numbers.
 """
 
 
@@ -95,7 +98,7 @@ def main():
         os.makedirs(proj)
         code, out = run()
         ok(code == 1 and "main folder" in out, "no parts: says where to run it")
-        ok(run("--form")[1].count("\n## ") == 5, "the form has the sections that the page reads")
+        ok(run("--form")[1].count("\n## ") == 6, "the form has the sections that the page reads")
         ok(run("--sign")[0] == 2 and run("wat")[0] == 2, "wrong arguments are refused")
 
         fresh()
@@ -105,10 +108,11 @@ def main():
         text = shown()
         ok(code == 0 and "the user has not signed" in out, f"all well, unsigned: {out}")
         for want in ("**NOT APPROVED.**", "| May delete | NOT APPROVED | 2 |", "Yes if a is less than b.", "- A tie is a no.", "20,000 random",
-                     "less \\| smaller", '"a": "\\|"', "- May delete (prove): hard", "- Feed (measure): the query", "app's own tests:** Login.",
+                     "less \\| smaller", "| 5 | a word | `refused` |", "and 1 technical details", "- May delete (prove): hard", "- Feed (measure): the query", "app's own tests:** Login.",
                      "Posts stay forever.", "gave this answer", "--sign"):
             ok(want in text, f"the page has: {want}")
         ok("**Problem" not in text and text.count("\n") < 130, "no problems, and short")
+        ok('"fn"' not in text, "no raw requests on the page")
 
         # a page that promises something the program does not do
         for old, new, why in [("| a tie | `{\"fn\": \"f\", \"a\": 2, \"b\": 2}` | `false` |", "| a tie | `{\"fn\": \"f\", \"a\": 2, \"b\": 2}` | `true` |", "example 2"),
