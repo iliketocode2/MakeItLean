@@ -16,6 +16,19 @@ to work on, in `rules/<part>/`. The framework's instructions are written for app
 - The rest of the project, including other parts and `rules/PICKS.md`, is not yours to change, and a hook blocks it.
 - If `mil-home` or `mil` prints an error, stop and report it. Do not install anything.
 
+# One review, at the end
+
+The user reviews everything once, when the whole project is built. Where the instructions tell you to ask, to wait for an
+approval or a sign-off, or to run `mil freeze`, do this instead:
+
+- **Do not ask and do not wait.** Take the safer answer: the one that shows less, allows less or changes less. Report it, so
+  that it gets into the part's `REQUIREMENTS.md` under "Assumptions", where the user will see it.
+- **The rule stays an unsigned draft.** Everything works on a draft: `mil check`, `mil build`, `mil judge`, and for the audit
+  `mil audit --allow-unfrozen rules/<part>/mil.json`.
+- **Never run `mil freeze`.** Only the user signs, and a hook blocks it. Never call the part approved or ready to release.
+- A part that already has a `spec.lock` is signed. If its rule has to change, stop and report it.
+- `REQUIREMENTS.md` has a fixed form, because the page for the user is made from it. `mil-review --form` prints it.
+
 # Your role
 
 You are the **implementer** for a MakeItLean app. Read `agents/AGENTS.md` in full first (its Roles section

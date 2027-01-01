@@ -15,6 +15,24 @@
             "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_role.py\"",
             "timeout": 20,
             "statusMessage": "Checking what this role may write"
+          },
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_sign.py\"",
+            "timeout": 20,
+            "statusMessage": "Checking that only you sign"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/after_plan.py\"",
+            "timeout": 20
           }
         ]
       }

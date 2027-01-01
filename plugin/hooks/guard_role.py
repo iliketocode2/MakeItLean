@@ -9,7 +9,8 @@ restricted here (the frozen-file guard, `guard_locked.py`, still applies to ever
 Paths are judged relative to their app: the nearest enclosing directory with a `mil.json`
 (`examples/<app>/`, `bench/verina/runs/…/<app>/`; never `templates/`):
 
-  spec area   REQUIREMENTS.md, mil.json, <App>/Spec.lean, <App>/Spec/**     (spec author)
+  spec area   REQUIREMENTS.md, mil.json, <App>/Spec.lean, <App>/Spec/**,
+              bridge/Check.lean, bridge/cases.py                             (spec author)
   critic      <App>/SpecCritic/**                                            (spec critic)
   proofs      impl/**/Proofs.lean, impl/**/Proofs/**, impl/fill.json         (prover)
   impl        the rest of examples/<app>/ (impl/, a non-Lean shell, tests)   (implementer)
@@ -82,6 +83,8 @@ def area(full, root):
         return "trust"
     if sub in (["REQUIREMENTS.md"], ["mil.json"]):
         return "spec"
+    if sub in (["bridge", "Check.lean"], ["bridge", "cases.py"]):
+        return "spec"  # what judges the answers is signed with the rule, so the code's author does not write it
     if sub[0] == "impl":
         if sub == ["impl", "fill.json"] or name == "Proofs.lean" or "Proofs" in sub[:-1]:
             return "proofs"

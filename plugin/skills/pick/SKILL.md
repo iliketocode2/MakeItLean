@@ -107,4 +107,5 @@ column "Why" to one line.
 ## 5. Check your own list
 Read the table once more and try to argue each "prove" down. Would a good test do? Is it one comparison? Does the right
 answer depend on taste? Would nobody be harmed? If one of these holds, move the part. Then finish with one or two
-sentences to the user: how many parts, which ones, and where the file is.
+sentences to the user: how many parts, which ones, and where the file is. If you are here because the project is being built,
+go straight on with the skill `makeitlean:build`.

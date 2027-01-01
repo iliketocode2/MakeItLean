@@ -63,6 +63,7 @@ step "1b. Guard hooks: frozen files and agent roles (main checkout and a worktre
 check 'test_guards:' python3 -I "$ROOT/tools/hooks/test_guards.py"
 check 'tools_test:' python3 -I "$ROOT/tests/tools/tools_test.py"
 check 'plugin_test:' python3 -I "$ROOT/tests/plugin/plugin_test.py"
+check 'review_test:' python3 -I "$ROOT/tests/plugin/review_test.py"
 check 'pick_test:' python3 -I "$ROOT/tests/plugin/pick_test.py"
 
 fi
@@ -260,6 +261,12 @@ PY2
   check 'created|wrote' bash -c "cd '$EXT/repo' && '$MIL' init --pure --agent codex Zextpure rules/zextpure"
   check 'ACCEPTED' "$MIL" judge "$EXT/repo/rules/zextpure/mil.json"
   "$MIL" freeze "$EXT/repo/rules/zextpure/mil.json" ci-external-check > "$EXT/frozen"; cat "$EXT/frozen"
+  # the page to read before signing, with the real `mil`: an unsigned copy, and its requirements in the form the page is made from
+  mkdir -p "$EXT/page/rules"; cp -r "$EXT/repo/rules/zextpure" "$EXT/page/rules/"; rm "$EXT/page/rules/zextpure/spec.lock"
+  cp tests/plugin/largest.md "$EXT/page/rules/zextpure/REQUIREMENTS.md"
+  check 'NOT APPROVED' bash -c "cd '$EXT/page' && MIL_HOME='$ROOT' '$ROOT/plugin/bin/mil-review'"
+  grep -q '20,000 random requests' "$EXT/page/rules/REVIEW.md" || { echo "FAILED: the page does not say what was tested"; exit 1; }
+  check 'signed by' bash -c "cd '$EXT/page' && MIL_HOME='$ROOT' '$ROOT/plugin/bin/mil-review' --sign ci-external-check"
   check 'mil-audit' tests/bridge/ci.py "$EXT/repo/rules/zextpure" "$(grep -oE '[0-9a-f]{64}' "$EXT/frozen" | head -1)"
   unset MIL_GIT_URL MIL_GIT_REV GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 fi

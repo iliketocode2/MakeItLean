@@ -13,6 +13,7 @@ import os, sys
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 GUARDS = ["guard_locked.py", "guard_role.py", "shellwrites.py"]
+OWN = ["guard_sign.py", "after_plan.py"]  # plugin/hooks/ files that are written there
 PREAMBLE = """# Where things are
 
 You work from the main folder of the user's project, which is not a MakeItLean checkout. You are given one **part** of it
@@ -25,6 +26,19 @@ to work on, in `rules/<part>/`. The framework's instructions are written for app
 - `mil` is on your PATH. Run it from the project's main folder, for example `mil check rules/<part>/mil.json`.
 - The rest of the project, including other parts and `rules/PICKS.md`, is not yours to change, and a hook blocks it.
 - If `mil-home` or `mil` prints an error, stop and report it. Do not install anything.
+
+# One review, at the end
+
+The user reviews everything once, when the whole project is built. Where the instructions tell you to ask, to wait for an
+approval or a sign-off, or to run `mil freeze`, do this instead:
+
+- **Do not ask and do not wait.** Take the safer answer: the one that shows less, allows less or changes less. Report it, so
+  that it gets into the part's `REQUIREMENTS.md` under "Assumptions", where the user will see it.
+- **The rule stays an unsigned draft.** Everything works on a draft: `mil check`, `mil build`, `mil judge`, and for the audit
+  `mil audit --allow-unfrozen rules/<part>/mil.json`.
+- **Never run `mil freeze`.** Only the user signs, and a hook blocks it. Never call the part approved or ready to release.
+- A part that already has a `spec.lock` is signed. If its rule has to change, stop and report it.
+- `REQUIREMENTS.md` has a fixed form, because the page for the user is made from it. `mil-review --form` prints it.
 
 """
 
@@ -46,7 +60,7 @@ def generated():
 def main():
     want, check = generated(), "--check" in sys.argv[1:]
     have = {("plugin", d, n) for d in ("hooks", "agents") for n in os.listdir(os.path.join(ROOT, "plugin", d))
-            if n.endswith((".py", ".md"))}
+            if n.endswith((".py", ".md")) and n not in OWN}
     stale = sorted([p for p in want if p not in have or read(*p) != want[p]] + list(have - set(want)))
     if check:
         for p in stale:
