@@ -1,0 +1,14 @@
+#!/bin/sh
+# Prints the folder of the MakeItLean checkout: $MIL_HOME if it is set, otherwise ~/MakeItLean.
+home="${MIL_HOME:-$HOME/MakeItLean}"
+if [ -f "$home/lean/MakeItLean/Gates.lean" ]; then
+  echo "$home"
+elif [ -n "$MIL_HOME" ]; then
+  echo "mil-home: MIL_HOME is $MIL_HOME, and that is not a MakeItLean checkout" >&2
+  exit 1
+else
+  echo "mil-home: no MakeItLean checkout in $home. Get one with
+  git clone https://github.com/iliketocode2/MakeItLean.git ~/MakeItLean
+and follow its README, or set MIL_HOME to the folder that holds it." >&2
+  exit 1
+fi

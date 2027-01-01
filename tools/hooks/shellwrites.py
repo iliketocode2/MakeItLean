@@ -183,6 +183,16 @@ def write_targets(cmd, cwd):
     return [p for p in out if p]
 
 
+def project_dir(d):
+    """The project Claude Code was started in, if it holds the directory `d`: it stands in for the repository when a
+    project is not in one. Never the home folder or one above it, where looking for locks would take too long."""
+    p = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not p:
+        return None
+    p, d, home = os.path.realpath(p), os.path.realpath(d), os.path.realpath(os.path.expanduser("~"))
+    return p if touches(p, d) and not touches(p, home) else None
+
+
 def touches(target, path):
     """Does writing `target` affect `path` (the same file, or a directory holding it)?"""
     return path == target or path.startswith(target.rstrip("/") + "/")

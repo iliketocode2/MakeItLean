@@ -46,7 +46,7 @@ def root_of(path):
     d = path if os.path.isdir(path) else os.path.dirname(path)
     while d and not os.path.isdir(d):
         d = os.path.dirname(d)
-    return repo_root(d) if d else None
+    return (repo_root(d) or shellwrites.project_dir(d)) if d else None
 
 
 def path_tokens(cmd, cwd):

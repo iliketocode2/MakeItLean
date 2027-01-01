@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs the `mil` of the MakeItLean checkout that `mil-home` finds.
+MIL_HOME="$("$(dirname "$0")/mil-home")" || exit 1
+export MIL_HOME
+mil="$MIL_HOME/cli/.lake/build/bin/mil"
+if [ ! -x "$mil" ]; then
+  echo "mil: it is not built yet. Build it with: cd '$MIL_HOME/cli' && lake build" >&2
+  exit 1
+fi
+exec "$mil" "$@"
