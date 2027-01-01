@@ -124,6 +124,13 @@ def another_rule(app):
     part(app, 0, matches="Zfast.Spec.otherRule")
 
 
+def short_copy_of_a_number(app):
+    """Right unless the number is above 65535 and still within the array: only a number near the length of a long one is."""
+    edit(app, MODEL, "end Zfast.Spec", "/-- English: how many readings come after the first `k`. -/\ndef after (k : Nat) (readings : List Nat) : Nat := (readings.drop k).length\n\nend Zfast.Spec")
+    with open(os.path.join(app, CC), "a") as f: f.write("\nuint32_t after(uint32_t k, const uint32_t *, size_t n) {\n  uint16_t first = k;\n  return k >= n ? 0 : n - first;\n}\n")
+    json.dump({"parts": [{"name": "after", "matches": "Zfast.Spec.after", "module": "Zfast.Spec.Model", "sources": ["largest_rise.cc", "step.hh"], "args": ["u32", "u32[]"], "returns": "u32", "runs": 2000}]}, open(os.path.join(app, "native/native.json"), "w"))
+
+
 def not_a_hole(app): part(app, 0, design="ZfastImpl.largestRise")
 
 
@@ -159,6 +166,7 @@ CASES = [
     ("a step on a structure", step_on_a_structure, "takes or gives something else than numbers"),
     ("a step with a condition", step_with_a_condition, "a step has no `when`"),
     ("a design for another rule", another_rule, "design: Zfast.Spec.Impl.largestRise is not Zfast.Spec.otherRule"),
+    ("a 16-bit copy of a number near the length", short_copy_of_a_number, "after is not Zfast.Spec.after (as it ships)"),
     ("a design that is no hole of the contract", not_a_hole, "is not a hole of the contract"),
     ("a design that writes files", writes_files, "the design:     2"),
 ]

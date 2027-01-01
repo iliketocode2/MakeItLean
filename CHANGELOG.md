@@ -5,6 +5,28 @@ What is new in each version, newest first. If you already have an app,
 
 MakeItLean is a research prototype. Until 1.0, a minor version (0.x.0) can change what an audit requires.
 
+## 0.8.1 (2026-12-31)
+
+An independent review found wrong programs that passed the audit. These changes close those gaps.
+
+**Stricter tests**
+- `mil improve`, `mil bench` and `mil audit` run the whole program once with memory checks, not only the functions in
+  `native.json`.
+- The starter's workload has a series of 8,000 readings and a line of 600,000 characters. A program that read lines into a
+  buffer of 65,536 characters passed before. **An app that you already have keeps its own workload:** add long input to it.
+- A function that takes a number beside an array is tried with numbers near the length of long arrays. A 16-bit copy of
+  such a number passed before.
+
+**Clearer results**
+- The audit says what the whole program was tried on, and that no bugs were planted in the code around the functions.
+- If the contract holds only under a condition, `mil` names it: `NOTE: … is proven only where: …`. The short output no
+  longer says "proven equal to the rule" for every contract.
+- Compiler warnings about your program are shown.
+
+**Fixed**
+- `mil doctor` failed on computers without `/run/user/<uid>`, where everything else worked. It suggests the Ubuntu security
+  setting only where that setting exists and is on.
+
 ## 0.8.0 (2026-12-30)
 
 MakeItLean can now help you make a small program fast without losing track of whether it is right. You write the correct

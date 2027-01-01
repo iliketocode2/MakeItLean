@@ -126,11 +126,15 @@ uint32_t largest_rise(const uint32_t *readings, size_t n);
 one that does not fit `native.json`. Every other field is in the
 [reference](#fields-of-nativejson). Other languages, such as Rust, are not supported yet.
 
-Keep whatever is not in such a function thin, such as reading input and printing. Only the workload tries that code.
+Keep whatever is not in such a function thin, such as reading input and printing. **Only the workload tries that code.** It
+runs once with memory checks, but no bugs are planted there, and an error that the workload's input does not bring out
+passes the audit. So put the input you fear into the workload: very long lines, empty input, the largest numbers. Be
+wary of a speedup that comes from another way to read the input.
 
 ### What `mil native` does
 1. **It compares.** It runs the function on 20,000 inputs, most of them random (up to half come from your `cases.py`, if you have one), and compares each result with Lean's. A few arrays have
-   5,000, 20,000 and 70,000 elements, because a counter that is too small or a fixed buffer goes wrong only there.
+   5,000, 20,000 and 70,000 elements, because a counter that is too small or a fixed buffer goes wrong only there. A function that takes a number beside
+   the array, such as a window, also gets numbers near the length of these arrays.
 2. **It compares again with memory checks,** which stop at errors such as reading past the end of an array. Memory that
    nothing was written to holds other values this time, so a function that reads it gives a wrong answer, if one of the
    inputs makes it matter.

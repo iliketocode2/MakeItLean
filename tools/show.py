@@ -10,13 +10,13 @@ import datetime, json, os, queue, re, shutil, signal, subprocess, sys, textwrap,
 
 STEPS = {  # what `mil` calls a step, and what it means
     "spec gates": "The rule is well formed", "spec critic": "The rule's own examples hold", "oracle": "The oracle is the one mil writes",
-    "trust manifest rules": "TRUST.md covers every requirement", "comparator": "The design is proven equal to the rule",
-    "comparator (--paranoid)": "The design is proven equal to the rule", "verified-code audit": "The proof rests on nothing unproven",
+    "trust manifest rules": "TRUST.md covers every requirement", "comparator": "The design is proven to keep the contract",
+    "comparator (--paranoid)": "The design is proven to keep the contract", "verified-code audit": "The proof rests on nothing unproven",
     "trust manifest and shell wiring": "TRUST.md names real proofs", "native parts (tested against the spec, not proven)": "The C++ matches the rule (tested)",
-    "native": "The C++ matches the rule (tested)", "answers": "The program gives the right answers", "measure": "Old and new, measured in turn",
+    "native": "The C++ matches the rule (tested)", "answers": "The program gives the right answers", "memory": "The whole program, with memory checks", "measure": "Old and new, measured in turn",
     "again": "Measured again, to rule out luck", "the program and its goal (measured, not proven)": "The program meets its goal (measured)",
     "self-test (Stage 5)": "The program agrees with the model (tested)", "bridge (tested against the spec, not proven)": "The bridge agrees with the rule (tested)"}
-FIRST = {"judge": "The design is proven equal to the rule", "doctor": None}
+FIRST = {"judge": "The design is proven to keep the contract", "doctor": None}
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 LOGS = 20  # so many are kept

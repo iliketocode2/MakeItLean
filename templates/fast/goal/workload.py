@@ -8,7 +8,8 @@ TEMPLATE: replace it with the use you want your program to be good at, because i
 Nothing the program could use early is within its reach: `mil` passes the series and the answers through pipes that are
 empty before it starts, every round has new numbers, and no timed series comes twice. So keeping old answers does not help.
 
-1. 60 short series: empty ones, one reading, the largest number there is.
+1. 60 series that are not timed: empty ones, one reading, the largest number there is, and one of 8,000 readings. Then a
+   line of 600,000 characters: a buffer of a fixed size goes wrong only on lines longer than you would think of.
 2. Input that must be refused, each kind in a run of its own.
 3. Timed: 400 other series of 500 readings, with numbers of all sizes.
 
@@ -21,6 +22,7 @@ them, measure elapsed time instead, or count all of them.
 import json, os, random, subprocess, sys
 
 EXAMPLE, ANSWER = [1, 5], "4"  # one series and the right answer to it: change the answer when you change the rule
+LONG = EXAMPLE[:1] * 300_000 + EXAMPLE  # a very long one with the same answer: change this, too
 SHORT, TIMED, READINGS, TOP = 60, 400, 500, 2**32 - 1
 REFUSED = [b"1 x", b"x", b"1  2", b" 1 2", b"1 2 ", b" ", b"-1 2", b"+1 2", b"1.5", b"1,2", b"1\t2", b"1 2\r", b"1\x002", b"4294967296 5",
            b"18446744073709551617 5", b"9" * 40, b"7 " * 5000 + b"4294967296", b"7 " * 5000 + b"x"]
@@ -29,7 +31,8 @@ REFUSED = [b"1 x", b"x", b"1  2", b" 1 2", b"1 2 ", b" ", b"-1 2", b"+1 2", b"1.
 def inputs(seed):
     rng = random.Random(seed)
     series = [[], [TOP], [0, TOP], [TOP, 0]]
-    while len(series) < SHORT: series.append([rng.choice([0, 1, TOP, rng.randint(0, 50), rng.randint(0, TOP)]) for _ in range(rng.randint(0, 12))])
+    while len(series) < SHORT - 1: series.append([rng.choice([0, 1, TOP, rng.randint(0, 50), rng.randint(0, TOP)]) for _ in range(rng.randint(0, 12))])
+    series.append([rng.randint(0, TOP) for _ in range(8000)])
     for k in range(TIMED):
         size = 10 ** (2 + 7.6 * k / TIMED)  # readings around this, from three digits to ten
         r, one = rng.uniform(0.5, 1) * size, []
@@ -81,6 +84,7 @@ def run(program, input_file, answer_file):
     try:
         check(program, short, right, text(short))
         check(program, short + [EXAMPLE], right + [ANSWER], text(short + [EXAMPLE])[:-1])  # the last line may end without a line break
+        check(program, [LONG, EXAMPLE], [ANSWER, ANSWER], text([LONG, EXAMPLE]))
         check(program, [], [], b"")
         for bad in REFUSED: refuse(program, text([EXAMPLE]) + bad + b"\n2 9\n", f"the line {bad if len(bad) < 50 else b'... ' + bad[-20:]!r} must be refused")
         used = check(program, series[SHORT:], answers[SHORT:], text(series[SHORT:]))

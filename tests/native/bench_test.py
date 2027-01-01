@@ -237,6 +237,26 @@ def memory_that_is_gone(app):
     return code == 1 and "or left one that had ended" in out, out
 
 
+def memory_error_in_main(app):
+    """The code around the tested functions gets memory checks, too: right answers do not excuse reading what is not there."""
+    good = open(app + "/native/main.cc").read(); said = ""
+    code, out = bench_py(app, "improve", "--idea", "start"); said += out; ok = code == 0
+    for a, b, want in (("    uint32_t ids[kPageSize];\n", "    uint32_t ids[kPageSize];\n    { std::string_view copy = r; char *p = new char[copy.size()]; memcpy(p, copy.data(), copy.size()); static volatile char seen; seen = p[copy.size() + user % 2]; delete[] p; }\n", "insufficient space"),
+                       ("    uint32_t ids[kPageSize];\n", "    uint32_t ids[kPageSize];\n    static volatile int sum = 2147483600; sum = sum + int(user % 90 + 1);\n", "signed integer overflow")):
+        open(app + "/native/main.cc", "w").write(good); edit(app, "native/main.cc", a, b)
+        code, out = bench_py(app, "improve", "--idea", want); said += out
+        ok = ok and code == 1 and "REJECTED before measuring" in out and "MEMORY ERROR" in out and want in out and "main.cc:" in out
+        ok = ok and want in bench.rows(app)[-1][4]
+    code, out = bench_py(app, "bench"); said += out
+    return ok and code == 1 and "MEMORY ERROR" in out and [r[3] for r in bench.rows(app)] == ["start", "rejected", "rejected"], said
+
+
+def compiler_warnings(app):
+    edit(app, "native/main.cc", "    uint32_t ids[kPageSize];\n", "    uint32_t ids[kPageSize];\n    int never_used;\n")
+    code, out = bench_py(app, "bench")
+    return code == 0 and "NOTE: the compiler warns: " in out and "never_used" in out, out
+
+
 def goal_not_usable(app):
     """What `mil check` and `mil freeze` ask: a goal that names no rule, or the wrong types, is refused; repeats are pointed out."""
     said = [bench_py(app, "goal")]
@@ -273,7 +293,7 @@ CASES = [("a faster program is better", better), ("a slower one is worse", worse
          ("keeping old responses does not pay", remembers), ("a best version that has become wrong", the_best_is_wrong),
          ("an included file is part of the version", included), ("restore loses nothing", restores), ("one bad run", one_bad_run),
          ("the program cannot read the answers", answers_out_of_sight), ("a repair that is wrong is rejected", repair_that_is_wrong),
-         ("a goal that cannot be used", goal_not_usable)]
+         ("a goal that cannot be used", goal_not_usable), ("a memory error in main.cc", memory_error_in_main), ("compiler warnings are shown", compiler_warnings)]
 
 
 def run(case):

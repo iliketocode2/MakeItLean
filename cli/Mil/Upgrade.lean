@@ -143,11 +143,14 @@ def doctor : IO Bool := do
   | some (0, out) =>
     report "PASS" "bubblewrap" out
     let uid := (← probe "id" #["-u"]).map (·.2) |>.getD "0"
-    -- the comparator's sandbox also mounts the user's runtime directory, which must exist
-    match ← probe "bwrap" #["--ro-bind", "/", "/", "--unshare-user", "--dev", "/dev", "--proc", "/proc", "--dir", s!"/run/user/{uid}", "true"] with
-    | some (0, _) => report "PASS" "bubblewrap sandbox" s!"can create a user namespace; /run/user/{uid} available"
+    -- as `mil judge` starts it: `/run` is an empty folder of its own there, so `/run/user/<uid>` need not exist outside
+    match ← probe "bwrap" #["--ro-bind", "/", "/", "--tmpfs", "/run", "--unshare-user", "--dev", "/dev", "--proc", "/proc", "--dir", s!"/run/user/{uid}", "true"] with
+    | some (0, _) => report "PASS" "bubblewrap sandbox" "can create a user namespace"
     | some (_, out) =>
-      report "FAIL" "bubblewrap sandbox" s!"cannot start ({out}). If /run/user/<uid> is missing (a bare container), create it for your user; on Ubuntu 24.04: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; in Docker: run with --security-opt seccomp=unconfined --security-opt apparmor=unconfined; inside another agent's sandbox (Codex), run mil outside it"
+      -- (only where Ubuntu has that switch, and it is on)
+      let limited := (← (try some <$> IO.FS.readFile "/proc/sys/kernel/apparmor_restrict_unprivileged_userns" catch _ => Pure.pure none)).any (·.trimAscii.toString == "1")
+      let ubuntu := if limited then "Ubuntu keeps programs from creating one: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 allows it, for every program on this computer; " else ""
+      report "FAIL" "bubblewrap sandbox" s!"cannot start ({out}). {ubuntu}in Docker: run with --security-opt seccomp=unconfined --security-opt apparmor=unconfined; inside another agent's sandbox (Codex), run mil outside it"
       failed := true
     | none => report "FAIL" "bubblewrap sandbox" "bwrap could not be run"; failed := true
   | _ => report "FAIL" "bubblewrap" "not installed (the comparator's sandbox): sudo apt-get install -y bubblewrap (Linux only; on macOS or Windows use the container, docs/GUIDE.md)"; failed := true

@@ -11,7 +11,7 @@ When it prints **AUDIT PASSED** with the words `the signed-off id`, you have thr
 | Evidence | What it covers | How far it goes |
 |---|---|---|
 | **Proven** | the design: the Lean code in `impl/` that `mil` names in the verdict | it meets the spec you signed, for every input that the spec covers. Lean's kernel, the small program that checks proofs, and an independent checker both accepted the proof |
-| **Tested, not proven** | the C and C++ code, and the program around the proven code (it reads requests and prints answers) | right on the inputs that were tried. `mil` also planted bugs in the C, C++ and shell code, to see whether the tests notice them |
+| **Tested, not proven** | the C and C++ code, and the program around the proven code (it reads requests and prints answers) | right on the inputs that were tried. `mil` also planted bugs in the shell and in the C and C++ functions of `native.json`, to see whether the tests notice them. The code around those functions (`main.cc`) gets the workload only, once with memory checks |
 | **Measured, not proven** | the program against your goal | right answers and within your limits, on one machine and one workload |
 
 Not every app has all three. Its `TRUST.md` says which requirement rests on what, and which parts are
